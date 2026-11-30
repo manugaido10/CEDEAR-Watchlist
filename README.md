@@ -117,7 +117,7 @@ python -m analysis.filter2_deep_dive.filter2_diagnostics
 
 ---
 
-### Tracking de Posiciones (manual)
+### Tracking de Posiciones (paper)
 
 `data/positions_log.json` (versionado en git) lo escribe el scanner de reversiones: abre y cierra posiciones paper en cada corrida y las commitea junto con los datos de tracking. `scripts/log_position.py` y `scripts/reconcile_positions.py --apply` son escrituras manuales sobre el mismo archivo: entran en el próximo auto-commit del scanner. Nada de esto se conecta a Cocos ni ejecuta órdenes.
 
@@ -167,7 +167,7 @@ Genera `output/performance_YYYY-MM.md` con:
 
 #### Notas
 
-- Todo es manual: el sistema nunca abre ni cierra posiciones solo. Aparecer en el ranking semanal NO registra nada automáticamente.
+- El scanner de reversiones abre una posición paper por cada señal operable nueva y la cierra cuando su outcome se resuelve (los dry-run no escriben nada). Aparecer en el ranking semanal de la watchlist NO registra nada automáticamente. Las órdenes reales en Cocos las carga siempre el usuario.
 - No se puede abrir una posición duplicada para el mismo `symbol` sin cerrar la anterior primero.
 - El archivo `data/positions_log.json` es el registro de posiciones paper que mantiene el scanner, más lo que se cargue a mano con `log_position.py` o `reconcile_positions.py --apply`. Se versiona en git (no está en `.gitignore`) y lo commitea el auto-commit del scanner.
 
