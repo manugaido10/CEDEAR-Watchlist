@@ -125,13 +125,12 @@ python -m analysis.filter2_deep_dive.filter2_diagnostics
 
 ```bash
 python scripts/log_position.py open --symbol GE.BA --price 38500 \
-  --qty 10 --source momentum --score 75.0 --invalidation 60300 \
+  --source momentum --score 75.0 --invalidation 60300 \
   --date 2026-06-29
 ```
 
 - `--symbol`: ticker tal como aparece en el reporte (ej: `GE.BA`)
 - `--price`: precio de entrada en ARS
-- `--qty`: cantidad de unidades compradas
 - `--source`: `momentum` o `reversal` (de qué módulo vino la señal)
 - `--score`: score del sistema al momento de la entrada (del reporte)
 - `--invalidation`: nivel de invalidación del reporte, en ARS
