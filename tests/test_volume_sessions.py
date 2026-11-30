@@ -74,10 +74,10 @@ def test_b3_closed_known_days():
 
 
 def test_calendar_for_market():
-    for m in ("NYSE", "NASDAQ", "NASDAQ GS", "NASDAQ GM", "New York"):
+    for m in ("NYSE", "NASDAQ", "NASDAQ GS", "NASDAQ GM", "New York", "OTC", "OTC US"):
         assert calendar_for_market(m) == "nyse", m
     assert calendar_for_market("B3") == calendar_for_market("BOVESPA") == "b3"
-    for m in (None, "", "-", "BYMA", "FRANKFURT", "XETRA", "OTC", "OTC US", "LONDON STOCK EXCHANGE"):
+    for m in (None, "", "-", "BYMA", "FRANKFURT", "XETRA", "LONDON STOCK EXCHANGE"):
         assert calendar_for_market(m) == "none", m
 
 
@@ -201,6 +201,15 @@ def test_us_ticker_unchanged():
     assert volume_ratio_clean(df, frozenset(), "nyse") == np.mean(v[-5:]) / np.mean(v[-20:])
 
 
+def test_otc_drops_the_nyse_holiday():
+    _, df = _nov_df()
+    for market in ("OTC", "OTC US"):
+        b = _bundle(df, sym="FMCC.BA", underlying=None, market=market)
+        kept, n = _kept(b)
+        assert vol_clean_calendar(b) == "nyse"
+        assert "2026-11-26" not in kept and len(kept) == n - 1
+
+
 def test_unknown_market_is_none_and_excludes_no_day():
     _, df = _nov_df()
     for market in (None, "-", "MARTE"):
@@ -259,3 +268,71 @@ def test_signal_and_near_miss_records_carry_both_ratios(tmp_path, monkeypatch):
     line = json.loads((tmp_path / "nm.jsonl").read_text().splitlines()[0])
     assert line["vol_ratio"] == 0.85 and line["vol_ratio_clean"] == 0.7
     assert line["vol_clean_calendar"] == "b3"
+
+
+# ── history correction (Decision #47): scripts/backfill_vol_clean_calendar.py ──
+
+class TestHistoryCorrection:
+    @pytest.fixture
+    def world(self):
+        """13 US records + PETR3 (signal), as stored before #47 (NYSE calendar for all)."""
+        import json
+        from scripts import backfill_vol_clean_calendar as bf
+
+        days = _bdays(40, end="2026-11-30")                     # one bar AFTER data_date
+        syms = [f"T{i:02d}.BA" for i in range(bf.EXPECTED_ROWS - 1)]
+        hist = {s: _df(days, [100 + 7 * i + j for j in range(39)] + [10 ** 6]) for i, s in enumerate(syms)}
+        hist["PETR3.BA"] = _df(days, [100] * 37 + [1, 500, 10 ** 6])
+        markets = {**{s: "NASDAQ" for s in syms}, "PETR3.BA": "B3"}
+
+        def line(s, scan="2026-11-30"):
+            upto = hist[s][hist[s].index <= pd.Timestamp("2026-11-27")]
+            v = round(volume_ratio_clean(upto, frozenset(), "nyse"), 3)
+            return json.dumps({"scan_date": scan, "symbol": s, "data_date": "2026-11-27",
+                               "vol_ratio": 0.9, "vol_ratio_clean": v, "note": "ñ"}, ensure_ascii=False)
+        old = json.dumps({"scan_date": "2026-11-27", "symbol": "PETR3.BA", "vol_ratio": 0.5})
+        lines = {"signals": [old, line("PETR3.BA"), line(syms[0])],
+                 "near_misses": [line(s) for s in syms[1:]]}
+        b3 = volume_ratio_clean(hist["PETR3.BA"].iloc[:-1], frozenset(), "b3")
+        return bf, lines, markets, hist, b3
+
+    def _plan(self, world, monkeypatch, lines=None):
+        bf, base, markets, hist, b3 = world
+        monkeypatch.setattr(bf, "CORRECTED", {("signals", "PETR3.BA"): b3})
+        return bf.plan(lines or base, markets, hist)
+
+    def test_corrects_petr3_and_adds_the_calendar_only(self, world, monkeypatch):
+        import json
+        new, report = self._plan(world, monkeypatch)
+        assert len(report) == 14
+        assert new["signals"][0] == world[1]["signals"][0]          # other scan_date: untouched
+        petr = json.loads(new["signals"][1])
+        assert petr["vol_ratio_clean"] == round(world[4], 3) and petr["vol_clean_calendar"] == "b3"
+        for f in new:
+            for a, b in zip(world[1][f], new[f]):
+                a, b = json.loads(a), json.loads(b)
+                if b["scan_date"] == "2026-11-30" and b["symbol"] != "PETR3.BA":
+                    assert b.pop("vol_clean_calendar") == "nyse" and a == b
+        assert list(petr).index("vol_clean_calendar") == list(petr).index("vol_ratio_clean") + 1
+
+    def test_is_idempotent(self, world, monkeypatch):
+        new, _ = self._plan(world, monkeypatch)
+        again, report = self._plan(world, monkeypatch, new)
+        assert again == new and report == []
+
+    def test_one_mismatch_aborts(self, world, monkeypatch):
+        import json
+        bf, lines = world[0], {k: list(v) for k, v in world[1].items()}
+        r = json.loads(lines["near_misses"][0])
+        r["vol_ratio_clean"] += 0.005
+        lines["near_misses"][0] = json.dumps(r)
+        with pytest.raises(bf.BackfillAborted, match="near_misses T01.BA"):
+            self._plan(world, monkeypatch, lines)
+
+    def test_unexpected_petr3_value_or_row_count_aborts(self, world, monkeypatch):
+        bf, lines, markets, hist, _ = world
+        monkeypatch.setattr(bf, "CORRECTED", {("signals", "PETR3.BA"): 9.9})
+        with pytest.raises(bf.BackfillAborted, match="PETR3"):
+            bf.plan(lines, markets, hist)
+        with pytest.raises(bf.BackfillAborted, match="13 records"):
+            self._plan(world, monkeypatch, {**lines, "near_misses": lines["near_misses"][1:]})

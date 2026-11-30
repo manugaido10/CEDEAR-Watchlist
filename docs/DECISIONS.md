@@ -2266,11 +2266,16 @@ Cambios de estado S2 → S3: 3 `stop_hit → lateral` en el limpio crudo (1 en e
 
 **Alternativas descartadas:** inferir el mercado por el ticker o por la lista de subyacentes excluidos (frágil: no es la fuente); excluir B3 como no-US sin calendario propio (dejaría adentro los feriados de B3); tratar `"-"` como US (adivina el dato faltante).
 
-**Pendiente:** decisión sobre el histórico (corregir o no la fila de PETR3); confirmar B3 2027 contra el calendario oficial cuando se publique; completar `market` de `VRSN.BA` en el universo.
+**Addendum 2026-11-30 — mapeo OTC e histórico corregido.**
+1. `OTC` y `OTC US` pasan de `none` a `nyse`: los mercados OTC de EE.UU. siguen los feriados de NYSE. Afecta a FMCC, FNMA y SIEGY (con cache) y a DTEA, NSAN, PCRF y YZCA (sin cache). Ninguna fila registrada cambia.
+2. **Histórico corregido** con `scripts/backfill_vol_clean_calendar.py`: las 14 filas se recalcularon con barras ≤ `data_date` (2026-11-27). `PETR3.BA` (señal) pasa de 0.164 a 0.096 con `b3`; las otras 13 coinciden con lo guardado (diferencia máxima 0.0005, tolerancia 0.001) y conservan su valor. Las 14 llevan ahora `vol_clean_calendar`. Reemplaza el punto 4 solo para estas filas.
+3. `VRSN.BA` sigue con `market` `"-"` (→ `none`). El mecanismo de overrides de `refresh_universe.py` (`yfinance_ticker_overrides.yaml`) solo mapea código BYMA → ticker del subyacente: cargar ahí `VRSN: NASDAQ` dejaría `symbol_underlying = "NASDAQ"`. No hay override de `market`, así que no se tocó.
+
+**Pendiente:** confirmar B3 2027 contra el calendario oficial cuando se publique; completar `market` de `VRSN.BA` (hace falta un override de `market`, que hoy no existe).
 
 **Archivos:** `data/market_calendar.py`, `data/models.py`, `data/universe.py`, `analysis/reversal/volume_sessions.py`, `analysis/reversal/reversal_scanner.py`, `analysis/reversal/near_miss_tracker.py`, `analysis/reversal/signal_registry.py`, `tests/test_volume_sessions.py`.
 
-**Estado:** Activa (solo registro; histórico pendiente de decisión).
+**Estado:** Activa (solo registro; histórico corregido y `OTC`/`OTC US` mapeados a `nyse`, ver addendum).
 
 
 ## 48 — 2026-11-30: `positions_log.json` entra al auto-commit del scanner (reemplaza el punto 8 de #35)
