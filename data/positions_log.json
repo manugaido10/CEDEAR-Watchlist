@@ -358,9 +358,9 @@
     "entry_price_ars": 72525.0,
     "score_at_entry": 73.0,
     "invalidation_at_entry_ars": 71404.97,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-11-27",
+    "close_reason": "stop"
   },
   {
     "symbol": "MU.BA",
@@ -380,9 +380,9 @@
     "entry_price_ars": 68400.0,
     "score_at_entry": 66.0,
     "invalidation_at_entry_ars": 65305.5,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-11-27",
+    "close_reason": "stop"
   },
   {
     "symbol": "UGP.BA",
@@ -391,9 +391,9 @@
     "entry_price_ars": 9404.82,
     "score_at_entry": 60.0,
     "invalidation_at_entry_ars": 9113.95,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-11-30",
+    "close_reason": "target"
   },
   {
     "symbol": "ITUB3.BA",
@@ -402,9 +402,9 @@
     "entry_price_ars": 13220.0,
     "score_at_entry": 56.0,
     "invalidation_at_entry_ars": 12608.0,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-11-27",
+    "close_reason": "target"
   },
   {
     "symbol": "TECO2.BA",
@@ -413,6 +413,39 @@
     "entry_price_ars": 3510.0,
     "score_at_entry": 56.0,
     "invalidation_at_entry_ars": 3302.21,
+    "status": "closed",
+    "close_date": "2026-11-27",
+    "close_reason": "target"
+  },
+  {
+    "symbol": "PETR3.BA",
+    "source": "reversal",
+    "open_date": "2026-11-27",
+    "entry_price_ars": 14900.0,
+    "score_at_entry": 73.0,
+    "invalidation_at_entry_ars": 13977.15,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "ADI.BA",
+    "source": "reversal",
+    "open_date": "2026-11-27",
+    "entry_price_ars": 39000.0,
+    "score_at_entry": 70.0,
+    "invalidation_at_entry_ars": 38399.06,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "HIMS.BA",
+    "source": "reversal",
+    "open_date": "2026-11-30",
+    "entry_price_ars": 6615.0,
+    "score_at_entry": 95.0,
+    "invalidation_at_entry_ars": 6451.75,
     "status": "open",
     "close_date": null,
     "close_reason": null
