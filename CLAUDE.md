@@ -29,7 +29,7 @@ When appropriate:
 - produce a compact project summary
 - list open tasks
 - list decisions already made
-- generate a handoff prompt
+- generate a handoff with /handoff (see section "Handoff")
 
 ---
 
@@ -119,3 +119,13 @@ Antes de cualquier commit que toque `data/`, `analysis/`, `output/`, o `scripts/
 Antes de integrar cualquier módulo, scanner o reporte nuevo: correr el checklist en `docs/FEATURE_VALIDATION.md`.
 
 Cuando en un prompt te pida "cedear-pipeline-check" o "cedear-feature-validation", referite a estos documentos.
+
+---
+
+## Handoff
+
+- decisions: `docs/DECISIONS.md` (autoritativo, numerado; ignorar `DECISIONS.md` de la raíz)
+- validation: `docs/PRECOMMIT_CHECKLIST.md`, `docs/FEATURE_VALIDATION.md`; tests en `tests/`
+- exclude: `data/portfolio/`, `data/transactions_report/`, `data/positions_log.json`, `.env`, credenciales, memoria automática
+- reviewer: synced (`main`, repo completo, "Sync now" manual)
+- language: prosa en español; código, identificadores y comandos en inglés
