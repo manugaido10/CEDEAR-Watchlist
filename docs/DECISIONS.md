@@ -2286,10 +2286,11 @@ Cambios de estado S2 → S3: 3 `stop_hit → lateral` en el limpio crudo (1 en e
 1. `data/positions_log.json` se suma a `_TRACKING_FILES`. El auto-commit lo stagea junto con los JSONL de tracking, siempre con paths explícitos.
 2. El resto del punto 8 de #35 sigue vigente: `regime_snapshots.jsonl` y `near_miss_outcomes.jsonl` en la lista y nunca un `git add` amplio.
 3. `transcript*.txt` (el export de sesión de Claude Code) pasa a `.gitignore`.
+4. **El auto-commit commitea solo sus paths.** `git commit` recibe `_TRACKING_FILES` como pathspec: lo demás que esté staged no entra en el commit y sigue staged, con el mismo contenido en el índice. Antes el commit se llevaba todo el índice, así que correr el scanner con trabajo staged lo mezclaba con el commit de tracking.
 
 **Efecto a tener en cuenta:** `scripts/log_position.py` y `scripts/reconcile_positions.py --apply` también pueden escribir el archivo, a mano. Si alguna vez se usan, la próxima corrida del scanner commitea ese cambio con el mensaje de tracking.
 
-**Archivos:** `scripts/run_reversals.py`, `tests/test_run_reversals.py`, `.gitignore`.
+**Archivos:** `scripts/run_reversals.py`, `tests/test_run_reversals.py`, `.gitignore`, `README.md`.
 
 **Estado:** Activa.
 

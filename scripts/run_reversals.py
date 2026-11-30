@@ -82,7 +82,9 @@ def _commit_tracking_files(scan_date: str) -> None:
     near_miss_outcomes, paper positions) must never be lost while unversioned. This step locks
     in each run's state locally so the history is never at risk.
 
-    Only the explicit _TRACKING_FILES paths are staged — never a broad 'git add .'.
+    Only the explicit _TRACKING_FILES paths are staged — never a broad 'git add .' —
+    and only they are committed: the commit carries the pathspec, so anything else
+    already staged stays out of it and stays staged (Decision #48).
     positions_log.json is included (Decision #48): the run itself opens and closes
     paper positions, so leaving it out left the tree dirty after every run.
     If the files are unchanged the commit is skipped silently.
@@ -124,7 +126,7 @@ def _commit_tracking_files(scan_date: str) -> None:
             return
 
         subprocess.run(
-            ["git", "commit", "-m", commit_msg],
+            ["git", "commit", "-m", commit_msg, "--"] + _TRACKING_FILES,
             cwd=repo_root,
             check=True,
             capture_output=True,

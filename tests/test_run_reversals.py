@@ -336,3 +336,76 @@ def test_auto_commit_stages_positions_log(monkeypatch):
     add = calls[1]
     assert add[:3] == ["git", "add", "--"]
     assert add[3:] == rr._TRACKING_FILES and "data/positions_log.json" in add
+    commit = calls[3]
+    assert commit[commit.index("--") + 1:] == rr._TRACKING_FILES
+
+
+@pytest.fixture
+def git_repo(tmp_path, monkeypatch):
+    """A real throwaway repo that _commit_tracking_files takes as its own."""
+    import subprocess
+
+    for var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")      # no user hooks or signing
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+    root = tmp_path / "repo"
+    (root / "scripts").mkdir(parents=True)
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout
+
+    git("init", "-q")
+    git("config", "user.name", "t")
+    git("config", "user.email", "t@example.invalid")
+    for p in [*rr._TRACKING_FILES, "foreign.py", "other.py"]:
+        (root / p).parent.mkdir(parents=True, exist_ok=True)
+        (root / p).write_text("v1\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "base")
+    monkeypatch.setattr(rr, "__file__", str(root / "scripts" / "run_reversals.py"))
+    return root, git
+
+
+def _committed(git):
+    return sorted(git("show", "--name-only", "--format=", "HEAD").split())
+
+
+def test_auto_commit_leaves_foreign_staged_files_out_and_staged(git_repo):
+    root, git = git_repo
+    (root / "foreign.py").write_text("v2 staged\n")
+    (root / "new.py").write_text("new\n")
+    git("add", "foreign.py", "new.py")
+    (root / "foreign.py").write_text("v3 not staged\n")       # index and worktree differ
+    (root / "other.py").write_text("v2 not staged\n")
+    index_before = git("diff", "--cached")
+    for p in ("data/reversal_tracking/signals.jsonl", "data/positions_log.json"):
+        (root / p).write_text("v2\n")
+
+    rr._commit_tracking_files("2026-11-30")
+
+    assert _committed(git) == ["data/positions_log.json", "data/reversal_tracking/signals.jsonl"]
+    assert git("diff", "--cached") == index_before             # the rest of the index is intact
+    assert sorted(git("diff", "--cached", "--name-only").split()) == ["foreign.py", "new.py"]
+    assert (root / "foreign.py").read_text() == "v3 not staged\n"
+    assert git("show", ":foreign.py") == "v2 staged\n"
+    assert git("log", "-1", "--format=%s").strip() == "chore(tracking): update reversal tracking data 2026-11-30"
+
+
+def test_auto_commit_includes_a_tracking_file_already_staged(git_repo):
+    root, git = git_repo
+    (root / "data/reversal_tracking/signals.jsonl").write_text("v2\n")
+    git("add", "data/reversal_tracking/signals.jsonl")
+    rr._commit_tracking_files("2026-11-30")
+    assert _committed(git) == ["data/reversal_tracking/signals.jsonl"]
+    assert git("status", "--porcelain") == ""
+
+
+def test_auto_commit_without_tracking_changes_commits_nothing(git_repo):
+    root, git = git_repo
+    (root / "foreign.py").write_text("v2\n")
+    git("add", "foreign.py")
+    head = git("rev-parse", "HEAD")
+    rr._commit_tracking_files("2026-11-30")
+    assert git("rev-parse", "HEAD") == head
+    assert git("diff", "--cached", "--name-only").split() == ["foreign.py"]
