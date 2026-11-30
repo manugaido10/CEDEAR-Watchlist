@@ -1828,7 +1828,7 @@ Los snapshots del 2026-09-12 y 2026-09-15 quedan sin `n_rsi_eligible` (no se pue
 - `data/reversal_tracking/regime_snapshots.jsonl` — fix histórico del punto 7
 - `tests/test_run_reversals.py` (nuevo), `tests/test_regime_snapshot.py`
 
-**Estado:** Activa.
+**Estado:** Activa (el punto 8 queda reemplazado por #48).
 
 ---
 
@@ -2271,3 +2271,19 @@ Cambios de estado S2 → S3: 3 `stop_hit → lateral` en el limpio crudo (1 en e
 **Archivos:** `data/market_calendar.py`, `data/models.py`, `data/universe.py`, `analysis/reversal/volume_sessions.py`, `analysis/reversal/reversal_scanner.py`, `analysis/reversal/near_miss_tracker.py`, `analysis/reversal/signal_registry.py`, `tests/test_volume_sessions.py`.
 
 **Estado:** Activa (solo registro; histórico pendiente de decisión).
+
+
+## 48 — 2026-11-30: `positions_log.json` entra al auto-commit del scanner (reemplaza el punto 8 de #35)
+
+**Contexto:** el punto 8 de #35 dejaba `data/positions_log.json` fuera de `_TRACKING_FILES` a propósito. En la práctica lo escribe solo el scanner (confirmado por Manu): `signal_registry.record_signals` abre las posiciones paper y `outcome_tracker` las cierra. La exclusión dejaba git sucio después de cada corrida que abría o cerraba una posición y obligaba a un commit manual aparte (por ejemplo, `44cea85` y `48f34f3`).
+
+**Decisión:**
+1. `data/positions_log.json` se suma a `_TRACKING_FILES`. El auto-commit lo stagea junto con los JSONL de tracking, siempre con paths explícitos.
+2. El resto del punto 8 de #35 sigue vigente: `regime_snapshots.jsonl` y `near_miss_outcomes.jsonl` en la lista y nunca un `git add` amplio.
+3. `transcript*.txt` (el export de sesión de Claude Code) pasa a `.gitignore`.
+
+**Efecto a tener en cuenta:** `scripts/log_position.py` y `scripts/reconcile_positions.py --apply` también pueden escribir el archivo, a mano. Si alguna vez se usan, la próxima corrida del scanner commitea ese cambio con el mensaje de tracking.
+
+**Archivos:** `scripts/run_reversals.py`, `tests/test_run_reversals.py`, `.gitignore`.
+
+**Estado:** Activa.

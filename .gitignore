@@ -28,3 +28,6 @@ data/reversal_tracking_backup_*/
 .claude/
 sessions/
 2026-*-local-command-*.txt
+
+# Export de sesión de Claude Code (/export)
+transcript*.txt

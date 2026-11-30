@@ -15,7 +15,8 @@ Coverage:
   - failed regime snapshot is not persisted and does not become the prior
   - re-run with the same data_date under another scan_date does not duplicate
     signals or paper positions
-  - _TRACKING_FILES lists the eight tracking files and never positions_log
+  - _TRACKING_FILES lists the eight tracking files plus positions_log.json, and
+    the auto-commit stages exactly those paths (Decision #48)
 """
 
 from __future__ import annotations
@@ -315,5 +316,23 @@ def test_tracking_files_list():
         "data/reversal_tracking/near_misses.jsonl",
         "data/reversal_tracking/regime_snapshots.jsonl",
         "data/reversal_tracking/near_miss_outcomes.jsonl",
+        "data/positions_log.json",
     }
-    assert not any("positions_log" in p for p in rr._TRACKING_FILES)
+
+
+def test_auto_commit_stages_positions_log(monkeypatch):
+    """A run that only changed positions_log.json is committed, with explicit paths."""
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        out = " M data/positions_log.json\n" if cmd[:2] == ["git", "status"] else ""
+        rc = 1 if cmd[:3] == ["git", "diff", "--cached"] else 0   # 1 = something staged
+        return rr.subprocess.CompletedProcess(cmd, rc, stdout=out, stderr="")
+
+    monkeypatch.setattr(rr.subprocess, "run", fake_run)
+    rr._commit_tracking_files("2026-11-30")
+    assert [c[1] for c in calls] == ["status", "add", "diff", "commit"]
+    add = calls[1]
+    assert add[:3] == ["git", "add", "--"]
+    assert add[3:] == rr._TRACKING_FILES and "data/positions_log.json" in add

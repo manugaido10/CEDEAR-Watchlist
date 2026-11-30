@@ -52,6 +52,7 @@ _TRACKING_FILES = [
     "data/reversal_tracking/near_misses.jsonl",
     "data/reversal_tracking/regime_snapshots.jsonl",
     "data/reversal_tracking/near_miss_outcomes.jsonl",
+    "data/positions_log.json",
 ]
 
 # Health gate (Decision #35). CALIBRATION PENDING — not a decided value.
@@ -78,11 +79,12 @@ def _commit_tracking_files(scan_date: str) -> None:
     """Git-commit the canonical reversal-tracking files after each run.
 
     These files (signals, outcomes, near_misses, regime_snapshots,
-    near_miss_outcomes) must never be lost while unversioned. This step locks
+    near_miss_outcomes, paper positions) must never be lost while unversioned. This step locks
     in each run's state locally so the history is never at risk.
 
     Only the explicit _TRACKING_FILES paths are staged — never a broad 'git add .'.
-    positions_log.json is deliberately excluded.
+    positions_log.json is included (Decision #48): the run itself opens and closes
+    paper positions, so leaving it out left the tree dirty after every run.
     If the files are unchanged the commit is skipped silently.
     Any git failure is logged as a WARNING and swallowed; a commit failure must
     never abort or crash the pipeline run. The scan results are what matter.
