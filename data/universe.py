@@ -48,6 +48,7 @@ def load_universe(snapshot_path: Path = SNAPSHOT_PATH) -> List[TickerMetadata]:
                     cedears_per_underlying=item.get("cedears_per_underlying"),
                     isin=item.get("isin"),
                     source_snapshot_date=snapshot_date,
+                    market=item.get("market"),
                 )
             )
         except (KeyError, ValueError) as exc:

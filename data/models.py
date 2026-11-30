@@ -34,6 +34,7 @@ class TickerMetadata:
     cedears_per_underlying: Optional[float] = None  # N/M (e.g. 20.0 or 0.3333)
     isin: Optional[str] = None
     source_snapshot_date: Optional[date] = None
+    market: Optional[str] = None  # underlying's listing market, raw from BYMA ("NYSE", "B3", ...)
 
 
 @dataclass

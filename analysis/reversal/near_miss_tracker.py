@@ -58,6 +58,7 @@ class NearMissRecord:
     instrumentation: Optional[PriceInstrumentation] = None
     # P2: 5d/20d over valid sessions; recorded only (vol_ratio is still the gate's).
     vol_ratio_clean: Optional[float] = None
+    vol_clean_calendar: Optional[str] = None    # "nyse" | "b3" | "none" (Decision #47)
 
 
 # ── I/O helpers ───────────────────────────────────────────────────────────────
@@ -82,6 +83,7 @@ def _append_record(
         "rsi": r.rsi,
         "vol_ratio": r.vol_ratio,
         "vol_ratio_clean": r.vol_ratio_clean,
+        "vol_clean_calendar": r.vol_clean_calendar,
         "support_distance_pct": r.support_distance_pct,
         "weekly_trend": r.weekly_trend,
         "entry_price_ars": r.entry_price_ars,
@@ -241,6 +243,7 @@ def _evaluate_near_miss(metrics) -> Optional[NearMissRecord]:
         vol_ratio_clean=(
             round(metrics.vol_ratio_clean, 3) if metrics.vol_ratio_clean is not None else None
         ),
+        vol_clean_calendar=metrics.vol_clean_calendar,
     )
 
 

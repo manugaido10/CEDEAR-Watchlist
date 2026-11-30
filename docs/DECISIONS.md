@@ -2248,3 +2248,26 @@ Cambios de estado S2 → S3: 3 `stop_hit → lateral` en el limpio crudo (1 en e
 **Archivos:** `analysis/reversal/outcomes_v2.py` (`EXIT_S3`, `simulate`, `assess_v2(with_s3=)`), `scripts/outcomes_v2_report.py` (`collect_models`, `print_models`), `tests/test_outcomes_v2.py`.
 
 **Estado:** Activa (sensibilidad; S2 sigue siendo el principal).
+
+
+## 47 — 2026-11-30: `vol_ratio_clean` usa el calendario del mercado del subyacente (corrección de medición)
+
+**Contexto:** `has_us_underlying` (#42) asumía que `symbol_underlying` informado implica subyacente de EE.UU. El universo también lo informa para los 19 CEDEARs de B3 (`PETR3.BA` → `"PETR3"`). Consecuencia: en esos papeles se descartaban las ruedas con NYSE cerrado (p. ej. 2026-11-26), en las que B3 operó normalmente, y no se descartaban los feriados de B3 (p. ej. 2026-11-02 y 2026-11-20). Es solo registro: el gate y el score usan `vol_ratio` (crudo) y **no cambian**.
+
+**Decisión:**
+1. El calendario se elige por el campo `market` del universo (`data/market_calendar.py::calendar_for_market`), no por `symbol_underlying`: NYSE / NASDAQ y variantes → `nyse`; `B3` y `BOVESPA` (nombre anterior de B3) → `b3`; cualquier otro valor o ausente → `none` (no se excluye ningún día). `TickerMetadata` suma `market` y `load_universe` lo carga del snapshot.
+2. Feriados de B3: lista fija en `data/market_calendar.py` (2026–2027), mismo criterio que NYSE, sin dependencias nuevas. 2026 transcripto del calendario oficial de B3; **2027 no está publicado todavía y va como provisional**, derivado de las mismas reglas nacionales. Un test falla si el año actual supera la cobertura.
+3. Campo nuevo `vol_clean_calendar` (`"nyse"` | `"b3"` | `"none"`) en `signals.jsonl` y `near_misses.jsonl`.
+4. Las filas históricas no se reescriben.
+
+**Filas afectadas desde 4526e32 (2026-11-27):** 14 filas tienen `vol_ratio_clean`, todas con `scan_date` 2026-11-30 (3 señales y 11 near-misses). Solo **1** está mal medida: `PETR3.BA` (señal), registrada 0.164; con el calendario de B3 da 0.096. Las otras 13 son papeles de EE.UU. y no cambian. Ninguna de las 14 tiene `vol_clean_calendar`.
+
+**Verificación:** 270 tickers US del universo con cache: 0 cambian. Cambian los 15 CEDEARs B3 con cache y `VRSN.BA`, cuyo `market` en el snapshot es `"-"` (mercado desconocido → `none`; antes recibía NYSE).
+
+**Alternativas descartadas:** inferir el mercado por el ticker o por la lista de subyacentes excluidos (frágil: no es la fuente); excluir B3 como no-US sin calendario propio (dejaría adentro los feriados de B3); tratar `"-"` como US (adivina el dato faltante).
+
+**Pendiente:** decisión sobre el histórico (corregir o no la fila de PETR3); confirmar B3 2027 contra el calendario oficial cuando se publique; completar `market` de `VRSN.BA` en el universo.
+
+**Archivos:** `data/market_calendar.py`, `data/models.py`, `data/universe.py`, `analysis/reversal/volume_sessions.py`, `analysis/reversal/reversal_scanner.py`, `analysis/reversal/near_miss_tracker.py`, `analysis/reversal/signal_registry.py`, `tests/test_volume_sessions.py`.
+
+**Estado:** Activa (solo registro; histórico pendiente de decisión).

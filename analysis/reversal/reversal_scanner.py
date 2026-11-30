@@ -22,7 +22,7 @@ from data.earnings import check_earnings_warning
 from analysis.filter2_deep_dive.filter2_models import FundamentalState
 from analysis.reversal.volume_sessions import (
     compute_phantom_days,
-    has_us_underlying,
+    vol_clean_calendar,
     volume_ratio_clean,
 )
 from analysis.reversal.liquidity import check_liquidity, compute_adv_ars
@@ -88,8 +88,9 @@ class ReversalOpportunity:
     news_check: Optional["NewsCheckResult"] = None
     # Fase B3 — ex-dividend of the underlying; recorded only, never gates (data/dividends.py).
     ex_dividend: ExDividendResult = field(default_factory=ExDividendResult)
-    # P2: 5d/20d over valid sessions (no phantom bars / NYSE-closed days); recorded only.
+    # P2: 5d/20d over valid sessions (no phantom bars / underlying-market holidays); recorded only.
     volume_ratio_clean: Optional[float] = None
+    vol_clean_calendar: Optional[str] = None    # "nyse" | "b3" | "none" (Decision #47)
 
 
 # ── Bundle metrics (shared with near_miss_tracker) ────────────────────────────
@@ -114,6 +115,7 @@ class _BundleMetrics:
     instrumentation: PriceInstrumentation = field(default_factory=PriceInstrumentation)
     # P2: 5d/20d over valid sessions. Recorded only; the gate still uses vol_ratio.
     vol_ratio_clean: Optional[float] = None
+    vol_clean_calendar: Optional[str] = None    # holiday calendar behind it (Decision #47)
 
 
 # ── RSI ────────────────────────────────────────────────────────────────────────
@@ -564,9 +566,10 @@ def _compute_metrics(
     rsi_series = _compute_rsi_series(close)
     vol_ratio = _volume_ratio(df["volume"].values) if "volume" in df.columns else None
     vol_ratio_clean: Optional[float] = None
+    clean_calendar = vol_clean_calendar(bundle)
     if "volume" in df.columns:
         try:
-            vol_ratio_clean = volume_ratio_clean(df, phantom_days, has_us_underlying(bundle))
+            vol_ratio_clean = volume_ratio_clean(df, phantom_days, clean_calendar)
         except Exception as exc:
             logger.warning("%s: vol_ratio_clean failed — %s; recorded as null", symbol, exc)
     adv_ars = compute_adv_ars(df) if "volume" in df.columns else None
@@ -617,6 +620,7 @@ def _compute_metrics(
         adv_ars=adv_ars,
         instrumentation=instrumentation,
         vol_ratio_clean=vol_ratio_clean,
+        vol_clean_calendar=clean_calendar,
     )
 
 
@@ -715,6 +719,7 @@ def _evaluate_bundle(
         volume_ratio_clean=(
             round(m.vol_ratio_clean, 3) if m.vol_ratio_clean is not None else None
         ),
+        vol_clean_calendar=m.vol_clean_calendar,
         weekly_trend=m.weekly_trend,
         invalidation_level_ars=round(invalidation, 2),
         invalidation_rationale=rationale,

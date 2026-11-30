@@ -1,15 +1,15 @@
 """Volume ratio over *valid* sessions (P2, docs/HALLAZGOS_2026-11-27.md §1.5).
 
 yfinance emits phantom bars (flat OHLC, volume 0) on days nothing traded, and the
-.BA series carries bars on NYSE-closed days that say nothing about local demand for
-a US-underlying CEDEAR. ``vol_ratio_clean`` is the 5d/20d ratio computed over the
+.BA series carries bars on days the underlying's home market was closed, which say
+nothing about demand for the CEDEAR. ``vol_ratio_clean`` is the 5d/20d ratio computed over the
 last 5 / 20 *valid* sessions. Recorded only — the gate still uses ``vol_ratio``.
 
 Exclusion rules for a bar on day d:
   1. d is a phantom day (>= PHANTOM_DAY_THRESHOLD of tickers with a bar that day
      have a flat, zero-volume bar): every flat zero-volume bar is excluded.
-  2. NYSE closed on d and the underlying is US-listed / an ADR: the whole bar is
-     excluded (this is what reproduces the §1.5 reference ratios: ADI/UGP on
+  2. The underlying's market was closed on d (calendar chosen by ``market``: NYSE for
+     US listings, B3 for Brazil, none when unknown): the whole bar is excluded (this is what reproduces the §1.5 reference ratios: ADI/UGP on
      2026-11-26 carry small real volume that is not representative).
   Otherwise the bar counts, including zero-volume bars of illiquid papers.
 """
@@ -22,8 +22,8 @@ from typing import Iterable, Optional
 import numpy as np
 import pandas as pd
 
-from data.market_calendar import nyse_closed
-from data.models import AssetType, TickerBundle
+from data.market_calendar import calendar_for_market, market_closed
+from data.models import TickerBundle
 
 logger = logging.getLogger(__name__)
 
@@ -77,18 +77,17 @@ def compute_phantom_days(
     return phantom
 
 
-def has_us_underlying(bundle: TickerBundle) -> bool:
-    """CEDEAR whose underlying trades in the US (or is an ADR).
+def vol_clean_calendar(bundle: TickerBundle) -> str:
+    """Holiday calendar used for ``vol_ratio_clean``: "nyse" | "b3" | "none".
 
-    The universe leaves ``symbol_underlying`` empty for papers whose underlying is
-    only listed abroad (XETRA, LSE, ...), so a set value means a US ticker.
+    Decided by the listing market, never by ``symbol_underlying``: B3 papers carry
+    one too (PETR3) and NYSE holidays are normal sessions for them.
     """
-    m = bundle.metadata
-    return m.asset_type == AssetType.CEDEAR and bool(m.symbol_underlying)
+    return calendar_for_market(bundle.metadata.market)
 
 
 def valid_session_mask(
-    df: pd.DataFrame, phantom_days: frozenset, us_underlying: bool
+    df: pd.DataFrame, phantom_days: frozenset, calendar: str
 ) -> np.ndarray:
     """Boolean array aligned with df rows: True = valid session."""
     flat0 = _flat_zero_mask(df).values
@@ -97,20 +96,20 @@ def valid_session_mask(
         day: date = ts.date() if hasattr(ts, "date") else ts
         if flat0[i] and day in phantom_days:
             keep[i] = False
-        elif us_underlying and nyse_closed(day):
+        elif market_closed(calendar, day):
             keep[i] = False
     return keep
 
 
 def volume_ratio_clean(
-    df: pd.DataFrame, phantom_days: frozenset, us_underlying: bool
+    df: pd.DataFrame, phantom_days: frozenset, calendar: str
 ) -> Optional[float]:
     """5/20 ratio over the last 5 / 20 valid sessions; None if < 20 valid sessions."""
     d = _normalized(df)
     if d is None:
         return None
     d = d.tail(PHANTOM_LOOKBACK_BARS)  # a 20-session window never needs older bars
-    vol = d["volume"].values[valid_session_mask(d, phantom_days, us_underlying)]
+    vol = d["volume"].values[valid_session_mask(d, phantom_days, calendar)]
     if len(vol) < 20:
         return None
     avg_20 = float(np.mean(vol[-20:]))

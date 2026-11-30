@@ -1,4 +1,5 @@
-"""NYSE holiday calendar (fixed list) — used to discount sessions with no US trading.
+"""NYSE and B3 holiday calendars (fixed lists) — used to discount sessions in which
+a CEDEAR's underlying did not trade.
 
 Fixed list instead of ``exchange_calendars`` (decision P2, 2026-11-27): ~10 dates a
 year do not justify a heavy dependency, and a literal list is auditable. The list
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -48,3 +50,75 @@ def nyse_closed(d: date) -> bool:
             _warned_uncovered = True
         return False
     return d in NYSE_CLOSED_DATES
+
+
+# ── B3 (São Paulo) ────────────────────────────────────────────────────────────
+# Days with no equities session. Source (official B3 trading calendar, read 2026-11-30):
+# https://www.b3.com.br/en_us/solutions/platforms/puma-trading-system/for-members-and-traders/trading-calendar/holidays/
+#   2026: transcribed from that page (Ash Wednesday 02-18 is a partial session: open).
+#   2027: NOT PUBLISHED there yet. PROVISIONAL: derived from the same national-holiday
+#         rules (Easter 2027-03-28). Re-check against the page when B3 publishes it.
+B3_FIRST_COVERED_YEAR = 2026
+B3_LAST_COVERED_YEAR = 2027
+
+B3_CLOSED_DATES = frozenset(
+    date.fromisoformat(s)
+    for s in (
+        # 2026 (official)
+        "2026-01-01", "2026-02-16", "2026-02-17", "2026-04-03", "2026-04-21",
+        "2026-05-01", "2026-06-04", "2026-09-07", "2026-10-12", "2026-11-02",
+        "2026-11-20", "2026-12-24", "2026-12-25", "2026-12-31",
+        # 2027 (provisional; 05-01, 11-20 and 12-25 fall on Saturday)
+        "2027-01-01", "2027-02-08", "2027-02-09", "2027-03-26", "2027-04-21",
+        "2027-05-27", "2027-09-07", "2027-10-12", "2027-11-02", "2027-11-15",
+        "2027-12-24", "2027-12-31",
+    )
+)
+
+_warned_b3_uncovered = False
+
+
+def b3_closed(d: date) -> bool:
+    """True when B3 had no equities session on ``d`` (weekend or listed holiday)."""
+    global _warned_b3_uncovered
+    if d.weekday() >= 5:
+        return True
+    if not (B3_FIRST_COVERED_YEAR <= d.year <= B3_LAST_COVERED_YEAR):
+        if not _warned_b3_uncovered:
+            logger.warning(
+                "market_calendar: %s outside covered B3 years %d-%d; treated as open — extend the list",
+                d, B3_FIRST_COVERED_YEAR, B3_LAST_COVERED_YEAR,
+            )
+            _warned_b3_uncovered = True
+        return False
+    return d in B3_CLOSED_DATES
+
+
+# ── Calendar by market ────────────────────────────────────────────────────────
+
+CALENDAR_NYSE = "nyse"
+CALENDAR_B3 = "b3"
+CALENDAR_NONE = "none"
+
+_CALENDAR_BY_MARKET = {
+    "NYSE": CALENDAR_NYSE, "NYSE ARCA": CALENDAR_NYSE, "NEW YORK": CALENDAR_NYSE,
+    "NASDAQ": CALENDAR_NYSE, "NASDAQ GS": CALENDAR_NYSE, "NASDAQ GM": CALENDAR_NYSE,
+    "NASDAQ ARCA": CALENDAR_NYSE, "CBOE": CALENDAR_NYSE,
+    "B3": CALENDAR_B3, "BOVESPA": CALENDAR_B3,  # BOVESPA: B3's former name
+}
+
+
+def calendar_for_market(market: Optional[str]) -> str:
+    """Holiday calendar of a listing market; any unmapped market is ``none``."""
+    return _CALENDAR_BY_MARKET.get((market or "").strip().upper(), CALENDAR_NONE)
+
+
+def market_closed(calendar: str, d: date) -> bool:
+    """True when ``calendar`` has no session on ``d``; ``none`` never closes."""
+    if calendar == CALENDAR_NYSE:
+        return nyse_closed(d)
+    if calendar == CALENDAR_B3:
+        return b3_closed(d)
+    if calendar == CALENDAR_NONE:
+        return False
+    raise ValueError(f"unknown calendar {calendar!r}")
