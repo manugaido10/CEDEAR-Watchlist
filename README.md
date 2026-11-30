@@ -125,7 +125,7 @@ python -m analysis.filter2_deep_dive.filter2_diagnostics
 
 ```bash
 python scripts/log_position.py open --symbol GE.BA --price 38500 \
-  --source momentum --score 75.0 --invalidation 60300 \
+  --source momentum --score 75.0 --invalidation 36200 \
   --date 2026-06-29
 ```
 
