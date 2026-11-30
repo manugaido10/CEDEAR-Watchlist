@@ -9,14 +9,19 @@ incremental deltas depend on the order (HALLAZGOS_2026-11-27 §1.2, P4):
   entry  : the OPEN of that first session (next_open_ars). If open <= stop the
            trade is `no_entry_gap`: it counts as 0R in the headline R and is
            reported via n_entered / n_no_entry.
-  exit   : two models. The stop TRIGGER is the same in both (low < stop, as
-           v1), so states never differ between models, only R:
-             S1: exit at the CLOSE of the triggering day (stop and targets).
-             S2: stop fills at the stop level, or at the open if the bar opens
-                 below it; targets fill at the close. S2 is the primary model.
+  exit   : three models.
+             S3 (PRIMARY, Decision #49): stop on a CLOSE below the stop level,
+                 exit at the next session's open; targets fill at the close. It is
+                 the rule that can be executed in Cocos, which has no stop orders.
+             S2 (sensitivity, optimistic bound): needs a resting stop order. Stop
+                 triggers on low < stop and fills at the stop level, or at the open
+                 if the bar opens below it; targets fill at the close.
+             S1 (sensitivity): S2's trigger, exit at the CLOSE of that day.
+           S1 and S2 share trigger and states; S3's states can differ.
 
-  S3 (sensitivity only, never stored by default; Decision #46): stop on a CLOSE
-  below the stop level, exit at the next session's open; its states can differ.
+Field names: ``status_v2`` and ``days_to_outcome`` are the S1/S2 ones (they predate
+S3 and were not renamed); the S3 result is in ``S3_FIELDS``. A record is frozen only
+when both S2 and S3 are resolved (see ``is_frozen``).
 
 R is in units of the original risk: (exit - entry) / (entry_price_ars - stop),
 with entry_price_ars the signal's close-based entry.
@@ -69,7 +74,7 @@ BAR_JUMP_ERROR = 0.50        # close-to-close move above this: unresolved_data_e
                              # (audit rec. 1: "salta mas de 50 %")
 RATIO_CHANGE_TOL = 0.03      # entry/exit within this of a split-like ratio: data error
 RATIO_CHANGE_FACTORS = (2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 40, 50, 100)
-ROUND_TRIP_COST = 0.0111     # 0.555 % per side (report only; never used in states)
+ROUND_TRIP_COST = 0.0111     # 0.555 % per side (r_s3_net and report; never used in states)
 
 ST_STOP = "stop_hit"
 ST_T5 = "target_5pct"
@@ -81,6 +86,9 @@ ST_ERROR = "unresolved_data_error"          # the price DATA is wrong: excluded 
 ST_NOT_INSTRUMENTED = "not_instrumented"    # no entry bar could be identified (no instrumentation)
 
 RESOLVED_STATES = {ST_STOP, ST_T5, ST_T8, ST_LATERAL}
+# S3 result stored in each record (Decision #49). r_s3_net = r_s3 - round-trip cost in R.
+# Rows without a measurable trade carry status_s3 = status_v2 and the rest null.
+S3_FIELDS = ("status_s3", "exit_s3_date", "exit_s3_ars", "r_s3", "r_s3_net", "days_s3")
 EXIT_V1, EXIT_S1, EXIT_S2, EXIT_S3 = "V1", "S1", "S2", "S3"   # V1 = stop at the low (report steps only)
 
 # Error reasons that are stored (deterministic). Transient ones are not stored.
@@ -196,12 +204,14 @@ def simulate(
     Trigger order per bar: stop (low < stop), then +8 %, then +5 % on the close,
     targets relative to the actual entry. R = (exit - entry) / (entry_close - stop).
 
-    S3 (sensitivity, Decision #44 addendum 2): the stop triggers only when the CLOSE
-    is below the stop (not the low) and the exit is the OPEN of the next session in
-    the window. If the trigger is the window's last session the exit is that day's
-    close (when the window is over, today >= deadline); if the next session simply
-    has not been observed yet the row stays pending. Targets as S2. Unlike S1/S2
-    its state can differ (a stop touched intraday that closes above does not fire).
+    S3 (primary, Decision #49): the stop triggers only when the CLOSE is below the
+    stop (not the low) and the exit is the OPEN of the next session in the window. If
+    the trigger is the window's last session the exit is that day's close, once the
+    window is over; if the next session simply has not been observed yet the row stays
+    pending. For S3 the window is over when today > deadline (not >=): a pre-open run
+    on the deadline day has not seen that day's bar yet, and the result is frozen.
+    Targets as S2. Unlike S1/S2 its state can differ (a stop touched intraday that
+    closes above does not fire).
     ``exit_ts`` is the bar the exit price comes from.
     """
     risk0 = entry_close - stop
@@ -223,6 +233,7 @@ def simulate(
     res["entry"] = entry
 
     last_close = None
+    window_over = today > deadline if exit_model == EXIT_S3 else today >= deadline
     in_window = [(ts, row) for ts, row in bars.iterrows() if ts.date() <= deadline]
     for i, (ts, row) in enumerate(in_window):
         d = ts.date()
@@ -237,7 +248,7 @@ def simulate(
                 nts, nrow = in_window[i + 1]
                 nopen = _finite(nrow["open"]) if "open" in nrow else None
                 ex, ex_ts = (nopen if nopen is not None else float(nrow["close"])), nts
-            elif today >= deadline:
+            elif window_over:
                 ex, ex_ts = close, ts
             else:
                 break      # the next session is not observed yet: stays pending
@@ -259,7 +270,7 @@ def simulate(
             res.update(status=ST_T5, exit=close, days=days, trigger_ts=ts, exit_ts=ts)
             break
 
-    if res["status"] == ST_PENDING and today >= deadline and last_close is not None:
+    if res["status"] == ST_PENDING and window_over and last_close is not None:
         res.update(status=ST_LATERAL, exit=last_close,
                    exit_ts=in_window[-1][0] if in_window else None)
     if res["exit"] is not None and risk0 > 0:
@@ -293,6 +304,7 @@ def _error_record(base: Dict, reason: str) -> Dict:
     status = ST_NOT_INSTRUMENTED if reason == ERR_NO_ENTRY_BAR else ST_ERROR
     base.update(status_v2=status, data_error_reason=reason, days_to_outcome=None,
                 exit_s1_ars=None, exit_s2_ars=None, r_s1=None, r_s2=None, r_s2_open_risk=None)
+    base.update(dict.fromkeys(S3_FIELDS), status_s3=status)
     return base
 
 
@@ -342,13 +354,10 @@ def _entry_bar_ts(signal: Dict, v1: Optional[Dict], history: pd.DataFrame,
 
 
 def assess_v2(signal: Dict, history: Optional[pd.DataFrame], v1: Optional[Dict],
-              today: date, overrides: Optional[Dict[Tuple[str, str], Dict]] = None,
-              with_s3: bool = False) -> Dict:
-    """Build the outcomes_v2 record for one signal (status may be `pending`).
-
-    ``with_s3`` adds the S3 sensitivity fields (status_s3, exit_s3_ars, r_s3,
-    days_s3, exit_s3_date). Off by default: stored records do not carry S3 until
-    the primary exit model is decided (Decision #44 addendum 2); the report asks."""
+              today: date, overrides: Optional[Dict[Tuple[str, str], Dict]] = None) -> Dict:
+    """Build the outcomes_v2 record for one signal. ``status_v2`` (S1/S2) and
+    ``status_s3`` may each be `pending`; S3 can resolve after S2: one session later, or
+    up to the deadline when the low broke the stop and no close has."""
     scan_date = signal["scan_date"]
     scan_dt = datetime.strptime(scan_date, "%Y-%m-%d").date()
     deadline = scan_dt + timedelta(days=MAX_DAYS)
@@ -373,9 +382,8 @@ def assess_v2(signal: Dict, history: Optional[pd.DataFrame], v1: Optional[Dict],
         "window_start_date": None, "window_start_is_scan_date": None, "n_valid_sessions": None,
         "status_v1": (v1 or {}).get("outcome") or signal.get("outcome_status"),
         "r_v1": (v1 or {}).get("r_multiple"),
+        **dict.fromkeys(S3_FIELDS), "status_s3": ST_PENDING,
     }
-    if with_s3:
-        base.update(status_s3=None, exit_s3_ars=None, r_s3=None, days_s3=None, exit_s3_date=None)
     if entry is None or stop is None:
         return _error_record(base, ERR_MISSING_INPUTS)
     risk0 = entry - stop
@@ -422,12 +430,12 @@ def assess_v2(signal: Dict, history: Optional[pd.DataFrame], v1: Optional[Dict],
     s1 = simulate(bars, exit_model=EXIT_S1, **kwargs)
     if s2["status"] == ST_ERROR:
         return _error_record(base, s2.get("error", ERR_NO_OPEN))
-    if with_s3:
-        s3 = simulate(bars, exit_model=EXIT_S3, **kwargs)
-        base.update(status_s3=s3["status"], days_s3=s3["days"],
-                    exit_s3_ars=None if s3["exit"] is None else round(s3["exit"], 2),
-                    r_s3=None if s3["r"] is None else round(s3["r"], 4),
-                    exit_s3_date=None if s3["exit_ts"] is None else str(s3["exit_ts"].date()))
+    s3 = simulate(bars, exit_model=EXIT_S3, **kwargs)
+    base.update(status_s3=s3["status"], days_s3=s3["days"])
+    if s3["status"] in RESOLVED_STATES:
+        base.update(exit_s3_date=str(s3["exit_ts"].date()), exit_s3_ars=round(s3["exit"], 2),
+                    r_s3=round(s3["r"], 4),
+                    r_s3_net=round(s3["r"] - cost_in_r(s3["entry"], risk0), 4))
 
     op = s2["entry"]
     base.update(entry_open_ars=round(op, 2), entry_session_date=str(first.date()),
@@ -499,6 +507,44 @@ def cache_history_loader(symbol: str) -> Optional[pd.DataFrame]:
     return Cache().load_prices(symbol)
 
 
+def is_frozen(record: Dict) -> bool:
+    """A stored record is final only when S2 AND S3 are resolved (Decision #49).
+
+    Records without the S3 fields (older than #49) count as frozen: filling them is
+    the job of scripts/backfill_outcomes_v2_s3.py, which verifies S2 first; the live
+    run must never rewrite them."""
+    if "status_s3" not in record:
+        return True
+    return record.get("status_v2") != ST_PENDING and record["status_s3"] != ST_PENDING
+
+
+# Bookkeeping that moves between runs without the result changing.
+_VOLATILE_FIELDS = {"assessed_at", "n_valid_sessions"}
+
+
+def _resume_s3_pending(prior: Dict, rec: Dict, stats: Dict[str, int]) -> Dict:
+    """Record to store for a row whose S2 was resolved and S3 was pending.
+
+    A re-assessment that can no longer measure S2 (no history, data error) never
+    replaces the stored result: the row stays S3-pending and is retried."""
+    key = f"{prior['symbol']} {prior['scan_date']}"
+    if rec["status_v2"] not in RESOLVED_STATES:
+        logger.warning("outcomes_v2: %s re-assessed as %s (%s); stored S2 kept, S3 still pending",
+                       key, rec["status_v2"], rec["data_error_reason"])
+        stats["s3_pending"] += 1
+        return prior
+    if (rec["status_v2"], rec["days_to_outcome"]) != (prior["status_v2"], prior["days_to_outcome"]):
+        logger.warning("outcomes_v2: %s S2 changed while S3 was pending: %s/%s -> %s/%s", key,
+                       prior["status_v2"], prior["days_to_outcome"],
+                       rec["status_v2"], rec["days_to_outcome"])
+    if rec["status_s3"] == ST_PENDING:
+        stats["s3_pending"] += 1
+        if all(rec[f] == prior.get(f) for f in rec if f not in _VOLATILE_FIELDS):
+            return prior
+    stats["updated"] += 1
+    return rec
+
+
 def build_v2(
     signals: List[Dict],
     v1_outcomes: Dict[Tuple[str, str], Dict],
@@ -507,8 +553,10 @@ def build_v2(
     today: date,
     suppressed: bool = False,
 ) -> Tuple[List[Dict], Dict[str, int]]:
-    """Idempotent. Resolved/error records already present are kept untouched;
-    pending signals are re-assessed; transient failures are not stored.
+    """Idempotent. Frozen records (S2 and S3 resolved, or error) already present are
+    kept untouched; pending signals are re-assessed; transient failures are not stored.
+    A row whose S2 is resolved is stored even if S3 is pending, and is re-assessed on
+    every run until S3 resolves.
 
     ``suppressed=False`` (default) measures the tradeable signals and skips
     tradeable=False ones. ``suppressed=True`` is the mirror: it measures ONLY
@@ -518,14 +566,16 @@ def build_v2(
     hist_cache: Dict[str, Optional[pd.DataFrame]] = {}
     overrides = load_entry_bar_overrides()
     out: List[Dict] = []
-    stats = {"kept": 0, "new": 0, "pending": 0, "transient_skipped": 0, "not_tradeable": 0}
+    stats = {"kept": 0, "new": 0, "pending": 0, "transient_skipped": 0, "not_tradeable": 0,
+             "s3_pending": 0, "updated": 0}
     for s in signals:
         key = (s["scan_date"], s["symbol"])
         if (s.get("tradeable", True) is False) != suppressed:
             stats["not_tradeable"] += 1
             continue
         prior = existing.get(key)
-        if prior is not None and not (
+        s3_pending = prior is not None and not is_frozen(prior)
+        if prior is not None and not s3_pending and not (
                 prior.get("status_v2") == ST_NOT_INSTRUMENTED and key in overrides):
             out.append(prior)       # a not_instrumented row with a new override is re-assessed
             stats["kept"] += 1
@@ -533,16 +583,19 @@ def build_v2(
         if s["symbol"] not in hist_cache:
             hist_cache[s["symbol"]] = load_history(s["symbol"])
         rec = assess_v2(s, hist_cache[s["symbol"]], v1_outcomes.get(key), today, overrides)
-        if rec["status_v2"] == ST_PENDING:
+        if suppressed:
+            rec["counterfactual"] = True
+            rec["signal_status"] = "suppressed"
+        if s3_pending:
+            out.append(_resume_s3_pending(prior, rec, stats))
+        elif rec["status_v2"] == ST_PENDING:
             stats["pending"] += 1
         elif rec["status_v2"] == ST_ERROR and rec["data_error_reason"] in _TRANSIENT:
             stats["transient_skipped"] += 1
         else:
-            if suppressed:
-                rec["counterfactual"] = True
-                rec["signal_status"] = "suppressed"
             out.append(rec)
             stats["new"] += 1
+            stats["s3_pending"] += rec["status_s3"] == ST_PENDING
     return out, stats
 
 
@@ -574,7 +627,7 @@ def refresh_outcomes_v2(
         v1 = {(o["scan_date"], o["symbol"]): o for o in _jsonl(outcomes_v1_path)}
         existing = load_v2(path)
         records, stats = build_v2(signals, v1, existing, load_history, today or date.today())
-        if stats["new"] or len(records) != len(existing):
+        if stats["new"] or stats["updated"] or len(records) != len(existing):
             save_v2(records, path)
         logger.info("outcomes_v2: %s", stats)
         _refresh_suppressed(signals, outcomes_v1_path, path, load_history, today or date.today())
@@ -600,7 +653,7 @@ def _refresh_suppressed(signals, outcomes_v1_path: Path, v2_path: Path,
                     cf_v1[(o["scan_date"], o["symbol"])] = o
         existing = load_v2(out_path)
         records, stats = build_v2(signals, cf_v1, existing, load_history, today, suppressed=True)
-        if stats["new"] or len(records) != len(existing):
+        if stats["new"] or stats["updated"] or len(records) != len(existing):
             save_v2(records, out_path)
         logger.info("outcomes_v2 (suppressed): %s", stats)
     except Exception as exc:
@@ -637,7 +690,8 @@ def assess_steps(signal: Dict, history: pd.DataFrame, v1: Dict, today: date) -> 
         "v1": simulate(w_v1, enter_at_open=False, exit_model=EXIT_V1, **common),
         "a": simulate(w_new, enter_at_open=False, exit_model=EXIT_V1, **common),
         "b": simulate(w_new, enter_at_open=True, exit_model=EXIT_V1, open_override=op, **common),
-        "s1": simulate(w_new, enter_at_open=True, exit_model=EXIT_S1, open_override=op, **common),
+        "s3": simulate(w_new, enter_at_open=True, exit_model=EXIT_S3, open_override=op, **common),
         "s2": simulate(w_new, enter_at_open=True, exit_model=EXIT_S2, open_override=op, **common),
+        "s1": simulate(w_new, enter_at_open=True, exit_model=EXIT_S1, open_override=op, **common),
         "window_start_is_scan_date": bool(len(w_new) and w_new.index[0].date() == scan_dt),
     }

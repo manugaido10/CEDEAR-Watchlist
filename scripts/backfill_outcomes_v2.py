@@ -2,9 +2,10 @@
 
 Reads signals.jsonl and outcomes.jsonl (v1) READ-ONLY and writes only
 outcomes_v2.jsonl. Prices come from the local cache (no network).
-Idempotent: records already present are kept byte for byte; only signals
-without a v2 record are assessed (pending and transient failures are not
-stored and are retried on the next run).
+Idempotent: frozen records (S2 and S3 resolved, or error) are kept byte for byte;
+only signals without a v2 record and rows with S3 pending are assessed (pending and
+transient failures are not stored and are retried on the next run). Records older
+than Decision #49 get their S3 fields from scripts/backfill_outcomes_v2_s3.py.
 
 Usage:
     python -m scripts.backfill_outcomes_v2 [--dry-run]
@@ -44,7 +45,8 @@ def main() -> int:
     records, stats = build_v2(signals, v1, existing, cache_history_loader, date.today())
 
     print(f"signals={len(signals)} existing_v2={len(existing)} -> records={len(records)}  {stats}")
-    print("status_v2:", dict(Counter(r["status_v2"] for r in records)))
+    print("status_s3 (primary):", dict(Counter(r.get("status_s3", "(no S3 fields)") for r in records)))
+    print("status_v2 (S1/S2):", dict(Counter(r["status_v2"] for r in records)))
     print("data errors (excluded from statistics):",
           dict(Counter(r["data_error_reason"] for r in records if r["status_v2"] == "unresolved_data_error")))
     print("not instrumented (no entry bar; NOT a data error):",

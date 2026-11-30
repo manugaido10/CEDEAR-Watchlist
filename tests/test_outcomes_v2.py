@@ -437,16 +437,232 @@ class TestExitS3:
 
 
 class TestAssessWithS3:
-    def test_default_record_has_no_s3_fields(self):
-        r = run(base_rows((1000, 1000, 930, 940), flat(930)))
-        assert not any(k.endswith("s3") or "s3_" in k for k in r)
+    """S3 is stored in every record (Decision #49); S2 fields keep their names."""
 
-    def test_with_s3_adds_fields_and_leaves_the_rest_identical(self):
-        rows = base_rows((1000, 1000, 930, 940), (930, 935, 925, 932), flat(930))
+    S2_KEYS = ("status_v2", "days_to_outcome", "exit_s1_ars", "exit_s2_ars", "r_s1", "r_s2",
+               "r_s2_open_risk")
+
+    def test_record_carries_s3_and_net_r(self):
+        r = run(base_rows((1000, 1000, 930, 940), (930, 935, 925, 932), flat(930)))
+        assert r["status_s3"] == v2.ST_STOP and r["exit_s3_ars"] == 930.0
+        assert r["exit_s3_date"] == "2026-11-12" and r["days_s3"] == 0
+        assert r["r_s3"] == pytest.approx(-1.4)
+        assert r["r_s3_net"] == pytest.approx(-1.4 - 0.0111 * 1000 / 50)
+        assert r["status_v2"] == v2.ST_STOP and r["exit_s2_ars"] == 950.0   # S2 untouched
+        assert all(k in r for k in self.S2_KEYS)
+
+    def test_no_entry_and_errors_carry_the_state_and_no_numbers(self):
+        for r in (run(base_rows((940, 945, 900, 920))),                                # no entry
+                  run(base_rows((990, 995, 990, 992), (1500, 1510, 1490, 1500))),      # price jump
+                  run(base_rows((990, 995, 480, 500), flat(500))),                     # ratio change
+                  run(base_rows(flat(990)), signal=sig(invalidation_level_ars=1005.0)),
+                  run(base_rows(flat(990)), signal=sig(data_date="2026-01-05"))):
+            assert r["status_s3"] == r["status_v2"]
+            assert r["status_s3"] in (v2.ST_NO_ENTRY, v2.ST_ERROR, v2.ST_NOT_INSTRUMENTED)
+            assert all(r[f] is None for f in v2.S3_FIELDS if f != "status_s3")
+
+
+class TestWindowLastDay:
+    """scan_date 11-11 -> deadline 12-01 (Tue). Pre-open runs see bars up to the day before."""
+
+    DEADLINE = date(2026, 12, 1)
+    N = 14                                              # sessions 11-11 .. 11-30
+
+    def _rows(self, last, deadline_bar=None):
+        rows = base_rows(*[flat(990.0)] * (self.N - 1), last)
+        return rows + ([deadline_bar] if deadline_bar else [])
+
+    def _run(self, rows, today):
         h = hist("2026-11-09", rows)
-        plain = v2.assess_v2(sig(), h, None, TODAY)
-        full = v2.assess_v2(sig(), h, None, TODAY, with_s3=True)
-        assert {k: v for k, v in full.items() if not (k.endswith("_s3") or k.endswith("_s3_ars")
-                                                       or k == "exit_s3_date")} == plain
-        assert full["status_s3"] == v2.ST_STOP and full["exit_s3_ars"] == 930.0
-        assert full["r_s3"] == pytest.approx(-1.4) and full["exit_s3_date"] == "2026-11-12"
+        return h, v2.assess_v2(sig(), h, None, today)
+
+    def test_preopen_run_on_the_deadline_day_does_not_resolve_s3(self):
+        # close below the stop on 11-30; the 12-01 open (the S3 exit) is not observed yet
+        h, r = self._run(self._rows((960, 960, 930, 940)), self.DEADLINE)
+        assert str(h.index[-1].date()) == "2026-11-30"
+        assert r["status_v2"] == v2.ST_STOP and r["status_s3"] == v2.ST_PENDING
+        assert not v2.is_frozen(r)
+
+    def test_next_run_exits_at_the_deadline_open(self):
+        _, r = self._run(self._rows((960, 960, 930, 940), (925, 930, 920, 928)), date(2026, 12, 2))
+        assert r["status_s3"] == v2.ST_STOP
+        assert r["exit_s3_ars"] == 925.0 and r["exit_s3_date"] == "2026-12-01"
+        assert v2.is_frozen(r)
+
+    def test_trigger_on_the_deadline_bar_exits_at_its_close(self):
+        # the session after the deadline is outside the window: never used
+        rows = self._rows(flat(990.0), (960, 960, 930, 940)) + [(800, 800, 790, 795)]
+        _, r = self._run(rows, date(2026, 12, 2))
+        assert r["status_s3"] == v2.ST_STOP
+        assert r["exit_s3_ars"] == 940.0 and r["exit_s3_date"] == "2026-12-01"
+
+    def test_lateral_waits_for_the_deadline_bar(self):
+        _, early = self._run(self._rows(flat(990.0)), self.DEADLINE)
+        assert early["status_s3"] == v2.ST_PENDING and not v2.is_frozen(early)
+        _, r = self._run(self._rows(flat(990.0), flat(1005.0)), date(2026, 12, 2))
+        assert r["status_s3"] == v2.ST_LATERAL and r["exit_s3_ars"] == 1005.0
+
+
+class TestFreezeS2AndS3:
+    """A record is kept only when S2 AND S3 are resolved."""
+
+    DAY1 = base_rows((1000, 1000, 930, 940))                          # close < stop on 11-11
+    DAY2 = DAY1 + [(935, 940, 930, 938)]                              # S3 exits at 935 on 11-12
+    WICK1 = base_rows((1000, 1000, 930, 980))                         # low < stop, close above
+    KEY = ("2026-11-11", "T.BA")
+
+    @staticmethod
+    def build(rows, today, existing=None, **kw):
+        loader = lambda _s: None if rows is None else hist("2026-11-09", rows)  # noqa: E731
+        return v2.build_v2([sig()], {}, existing or {}, loader, today, **kw)
+
+    def _stored(self, rows=None, today=date(2026, 11, 12)):
+        recs, st = self.build(rows or self.DAY1, today)
+        assert st["new"] == 1 and st["s3_pending"] == 1
+        assert recs[0]["status_v2"] == v2.ST_STOP and recs[0]["status_s3"] == v2.ST_PENDING
+        return {self.KEY: recs[0]}
+
+    def test_s2_resolved_s3_pending_is_stored_but_not_kept(self):
+        ex = self._stored()
+        recs, st = self.build(self.DAY2, date(2026, 11, 13), ex)
+        assert st["kept"] == 0 and st["updated"] == 1 and st["s3_pending"] == 0
+        assert recs[0]["status_s3"] == v2.ST_STOP and recs[0]["exit_s3_ars"] == 935.0
+        for f in TestAssessWithS3.S2_KEYS:
+            assert recs[0][f] == ex[self.KEY][f], f
+
+    def test_once_both_are_resolved_the_row_never_changes_again(self):
+        recs, _ = self.build(self.DAY2, date(2026, 11, 13))
+        assert v2.is_frozen(recs[0])
+        other = base_rows((1000, 1000, 990, 1100))                    # the cache now says something else
+        again, st = self.build(other, TODAY, {self.KEY: recs[0]})
+        assert st["kept"] == 1 and again[0] is recs[0]
+
+    def test_same_data_rerun_leaves_the_pending_row_untouched(self):
+        ex = self._stored()
+        recs, st = self.build(self.DAY1, date(2026, 11, 12), ex)
+        assert recs[0] is ex[self.KEY]
+        assert (st["kept"], st["updated"], st["s3_pending"]) == (0, 0, 1)
+
+    def test_s3_can_stay_pending_for_many_sessions_and_end_in_target(self):
+        ex = self._stored(self.WICK1)                                 # S2 stopped by the wick
+        rows = self.WICK1 + [flat(985.0)] * 5
+        recs, st = self.build(rows, date(2026, 11, 19), ex)
+        assert recs[0]["status_s3"] == v2.ST_PENDING and st["kept"] == 0
+        recs, _ = self.build(rows + [(1000, 1070, 1000, 1060)], date(2026, 11, 20),
+                             {self.KEY: recs[0]})
+        assert recs[0]["status_v2"] == v2.ST_STOP and recs[0]["status_s3"] == v2.ST_T5
+        assert v2.is_frozen(recs[0])
+
+    @pytest.mark.parametrize("rows", [None, base_rows()], ids=["no_history", "no_window_bars"])
+    def test_transient_failure_never_drops_the_stored_row(self, rows, caplog):
+        ex = self._stored()
+        with caplog.at_level("WARNING"):
+            recs, st = self.build(rows, date(2026, 11, 13), ex)
+        assert recs == [ex[self.KEY]] and st["s3_pending"] == 1 and st["updated"] == 0
+        assert any("S3 still pending" in r.getMessage() for r in caplog.records)
+
+    def test_s2_change_while_s3_pending_is_warned(self, caplog):
+        ex = {self.KEY: {**self._stored()[self.KEY], "days_to_outcome": 3}}
+        with caplog.at_level("WARNING"):
+            self.build(self.DAY2, date(2026, 11, 13), ex)
+        assert any("S2 changed while S3 was pending" in r.getMessage() for r in caplog.records)
+
+    def test_records_without_s3_fields_are_never_rewritten_by_the_live_run(self):
+        recs, _ = self.build(self.DAY2, date(2026, 11, 13))
+        legacy = {k: x for k, x in recs[0].items() if k not in v2.S3_FIELDS}
+        again, st = self.build(self.DAY2, TODAY, {self.KEY: legacy})
+        assert st["kept"] == 1 and again[0] is legacy
+
+    def test_refresh_persists_the_completed_s3(self, tmp_path):
+        sp, v1p, p = tmp_path / "signals.jsonl", tmp_path / "outcomes.jsonl", tmp_path / "outcomes_v2.jsonl"
+        sp.write_text(json.dumps(sig()) + "\n"); v1p.write_text("")
+        for rows, today in ((self.DAY1, date(2026, 11, 12)), (self.DAY2, date(2026, 11, 13))):
+            v2.refresh_outcomes_v2(sp, v1p, p, load_history=lambda s: hist("2026-11-09", rows), today=today)
+        assert v2.load_v2(p)[self.KEY]["status_s3"] == v2.ST_STOP
+        before = p.read_bytes()
+        v2.refresh_outcomes_v2(sp, v1p, p, load_history=lambda s: hist("2026-11-09", self.DAY2), today=TODAY)
+        assert p.read_bytes() == before
+
+    def test_completed_suppressed_row_keeps_its_counterfactual_marks(self):
+        s = sig(tradeable=False)
+        load = lambda rows: (lambda _s: hist("2026-11-09", rows))  # noqa: E731
+        recs, _ = v2.build_v2([s], {}, {}, load(self.DAY1), date(2026, 11, 12), suppressed=True)
+        recs, st = v2.build_v2([s], {}, {self.KEY: recs[0]}, load(self.DAY2), date(2026, 11, 13),
+                               suppressed=True)
+        assert st["updated"] == 1 and recs[0]["counterfactual"] is True
+        assert recs[0]["signal_status"] == "suppressed" and recs[0]["status_s3"] == v2.ST_STOP
+
+
+class TestBackfillS3:
+    """scripts/backfill_outcomes_v2_s3.py: verify S2, fill S3, never touch anything else."""
+
+    ROWS = base_rows((1000, 1000, 930, 980), flat(985.0), (960, 960, 930, 940), (935, 940, 930, 938),
+                     (700, 720, 690, 700))                             # after the S3 exit: must not matter
+
+    @pytest.fixture
+    def env(self, tmp_path, monkeypatch):
+        from scripts import backfill_outcomes_v2_s3 as bf
+
+        p = tmp_path / "outcomes_v2.jsonl"
+        sp, v1p = tmp_path / "signals.jsonl", tmp_path / "outcomes.jsonl"
+        gap = sig(symbol="G.BA")
+        sp.write_text("".join(json.dumps(s) + "\n" for s in (sig(), gap))); v1p.write_text("")
+        hists = {"T.BA": hist("2026-11-09", self.ROWS),
+                 "G.BA": hist("2026-11-09", base_rows((940, 945, 900, 920), flat(930)))}
+        recs, _ = v2.build_v2([sig(), gap], {}, {}, hists.get, date(2026, 11, 27))
+        legacy = [{k: x for k, x in r.items() if k not in v2.S3_FIELDS} for r in recs]
+        v2.save_v2(legacy, p)
+        monkeypatch.setattr(v2, "OUTCOMES_V2_PATH", p)
+        monkeypatch.setattr(v2, "cache_history_loader", hists.get)
+        monkeypatch.setattr(bf, "SIGNALS_PATH", sp)
+        monkeypatch.setattr(bf, "OUTCOMES_V1_PATH", v1p)
+        return bf, p, legacy, hists
+
+    def test_fills_s3_and_changes_nothing_else(self, env):
+        bf, p, legacy, _ = env
+        assert bf.main([]) == 0
+        out = list(v2.load_v2(p).values())
+        assert [{k: x for k, x in r.items() if k not in v2.S3_FIELDS} for r in out] == legacy
+        t, g = out
+        assert t["status_s3"] == v2.ST_STOP and t["exit_s3_ars"] == 935.0 and t["exit_s3_date"] == "2026-11-16"
+        assert t["r_s3"] == pytest.approx(-1.3) and t["r_s3_net"] == pytest.approx(-1.3 - 0.222)
+        assert g["status_s3"] == v2.ST_NO_ENTRY and g["r_s3"] is None and g["r_s3_net"] is None
+
+    def test_is_idempotent(self, env):
+        bf, p, _, _ = env
+        assert bf.main([]) == 0
+        first = p.read_bytes()
+        mtime = p.stat().st_mtime_ns
+        assert bf.main([]) == 0
+        assert p.read_bytes() == first and p.stat().st_mtime_ns == mtime     # not even rewritten
+
+    def test_dry_run_writes_nothing(self, env):
+        bf, p, _, _ = env
+        before = p.read_bytes()
+        assert bf.main(["--dry-run"]) == 0 and p.read_bytes() == before
+
+    def test_one_s2_mismatch_aborts_the_whole_write(self, env, capsys):
+        bf, p, legacy, _ = env
+        legacy[0]["r_s2"] = 0.1234
+        v2.save_v2(legacy, p)
+        before = p.read_bytes()
+        assert bf.main([]) == 1 and p.read_bytes() == before
+        assert "S2 differs" in capsys.readouterr().out
+
+    def test_missing_signal_or_history_aborts(self, env):
+        bf, p, _, hists = env
+        before = p.read_bytes()
+        hists["T.BA"] = None
+        assert bf.main([]) == 1 and p.read_bytes() == before
+
+    def test_s3_that_depends_on_later_bars_aborts(self, env, monkeypatch):
+        bf, p, _, _ = env
+        before, real = p.read_bytes(), v2.assess_v2
+
+        def peeking(s, h, *a, **k):                                   # uses the last bar available
+            r = real(s, h, *a, **k)
+            if r["r_s3"] is not None:
+                r["r_s3"] = float(h["close"].iloc[-1])
+            return r
+        monkeypatch.setattr(v2, "assess_v2", peeking)
+        assert bf.main([]) == 1 and p.read_bytes() == before

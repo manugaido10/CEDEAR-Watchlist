@@ -2247,7 +2247,7 @@ Cambios de estado S2 → S3: 3 `stop_hit → lateral` en el limpio crudo (1 en e
 
 **Archivos:** `analysis/reversal/outcomes_v2.py` (`EXIT_S3`, `simulate`, `assess_v2(with_s3=)`), `scripts/outcomes_v2_report.py` (`collect_models`, `print_models`), `tests/test_outcomes_v2.py`.
 
-**Estado:** Activa (sensibilidad; S2 sigue siendo el principal).
+**Estado:** Reemplazada en parte por #49: S3 pasa a ser el modelo principal y se persiste en `outcomes_v2.jsonl`; S2 y S1 quedan como sensibilidad. La definición de S3 sigue vigente, salvo el borde del último día de la ventana (#49, punto 4).
 
 
 ## 47 — 2026-11-30: `vol_ratio_clean` usa el calendario del mercado del subyacente (corrección de medición)
@@ -2285,5 +2285,54 @@ Cambios de estado S2 → S3: 3 `stop_hit → lateral` en el limpio crudo (1 en e
 **Efecto a tener en cuenta:** `scripts/log_position.py` y `scripts/reconcile_positions.py --apply` también pueden escribir el archivo, a mano. Si alguna vez se usan, la próxima corrida del scanner commitea ese cambio con el mensaje de tracking.
 
 **Archivos:** `scripts/run_reversals.py`, `tests/test_run_reversals.py`, `.gitignore`.
+
+**Estado:** Activa.
+
+
+## 49 — 2026-11-30: S3 es el modelo principal de `outcomes_v2`; S2 y S1 quedan como sensibilidad
+
+**Contexto:** Cocos no permite cargar un stop loss (confirmado por Manu). S2 supone una orden stop puesta en el mercado que se ejecuta en el nivel (o a la apertura, si abre por debajo): esa orden no existe en la operatoria real. Lo ejecutable es ver el cierre, compararlo con el nivel y vender en la apertura siguiente, que es la definición de S3 (#46). Hasta ahora S3 se recalculaba en el reporte y no se guardaba.
+
+**Decisión:**
+1. **S3 es el principal porque es la regla ejecutable en Cocos.** No porque la diferencia con S2 sea chica ni porque S3 dé mejor: la decisión no depende de los números de abajo. S2 queda como sensibilidad y se lee como cota optimista: lo que se obtendría con una orden stop que siempre se llena en el nivel. S1 también queda como sensibilidad.
+2. **Campos persistidos** en cada registro: `status_s3`, `exit_s3_date`, `exit_s3_ars`, `r_s3`, `r_s3_net` (`r_s3` − 1.11 % × entrada / `risk_orig`) y `days_s3` (días hasta el disparo, no hasta la salida). Los campos de S2 y S1 no se renombran. En `no_entry_gap`, `unresolved_data_error` y `not_instrumented`, `status_s3` = `status_v2` y el resto es `null`.
+3. **Congelamiento.** Una fila queda fija (`kept`) solo cuando S2 **y** S3 están resueltos. Si S2 resolvió y S3 no, la fila se guarda y se reevalúa completa en cada corrida. S3 suele tardar una rueda más, pero puede quedar `pending` **hasta el vencimiento** si la mínima rompió el stop y ningún cierre lo hizo. Una reevaluación que ya no puede medir S2 (sin historia, error de dato) no pisa lo guardado; un cambio de S2 mientras S3 está pendiente se loguea como WARNING. Un registro sin campos S3 (anterior a esta decisión) nunca se reescribe en vivo: lo completa el backfill.
+4. **Último día de la ventana (corrige a #46).** Para S3 la ventana termina con `today > deadline`, no con `>=`. El scanner corre pre-apertura con barras hasta el día anterior: con `>=`, la corrida del día del vencimiento resolvía y congelaba S3 sin haber visto esa rueda (por ejemplo, saliendo al cierre del día del disparo cuando la apertura siguiente todavía estaba dentro de la ventana). S2 y S1 mantienen `>=`; como la fila sigue abierta mientras S3 está pendiente, la corrida siguiente también corrige un `lateral` prematuro de S2. No afecta a ninguna fila existente.
+5. **Punto de decisión (reemplaza el de #45, que contaba fechas crudas con estado S2).** No se asigna capital hasta tener **expectativa neta S3 positiva sobre ≥ 36 fechas del corpus limpio deduplicado** por exposición. La expectativa es la media por fecha (las filas de una fecha no son independientes); el reporte muestra al lado la media por fila. Hoy: **13 / 36 fechas, −0.283 R/fecha neto ± 0.390 (EE), −0.427 R/fila neto**. No cumplido.
+6. **Reporte:** S3 primero en todas las vistas (limpio y total, crudo y deduplicado, bruto y neto, por fila y por fecha con EE), leído de los valores guardados. Cada corrida recalcula desde el cache y declara cuántas filas difieren, e informa la diferencia S3 − S2 con su EE pareado. Las tablas de pasos dejan afuera las filas con S3 pendiente en vez de contarlas como 0R.
+
+**Corpus limpio deduplicado al 2026-11-30** (30 filas, 13 fechas; 26 entradas; sin entrada = 0R):
+
+| Modelo | R/fila | neto/fila | R/fecha ± EE | neto/fecha ± EE | stop / target / lateral / sin entrada |
+|---|---|---|---|---|---|
+| **S3 (principal)** | −0.125 | −0.427 | +0.020 ± 0.387 | −0.283 ± 0.390 | 16 / 8 / 2 / 4 |
+| S2 | −0.028 | −0.330 | +0.113 ± 0.370 | −0.190 ± 0.372 | 17 / 8 / 1 / 4 |
+| S1 | −0.222 | −0.523 | −0.043 ± 0.410 | −0.346 ± 0.416 | 17 / 8 / 1 / 4 |
+
+**Diferencia S3 − S2** (para entenderla; la decisión no depende de ella):
+- Limpio deduplicado: −0.097 R/fila; por fecha **−0.093 con EE pareado 0.065** (1.4 EE). El EE que corresponde es el de la diferencia pareada, porque los dos modelos se miden sobre las mismas filas. Con él la diferencia **no** queda dentro de un EE, aunque tampoco llega a 2.
+- **NBIS 11-05 (−1.84R) y KGC 09-16 (−0.91R) explican el 95 % del neto.** Son días de derrumbe en los que S2 supone que se vendió en el stop y el papel cerró muy por debajo (NBIS: stop 8 535, cierre 7 495, apertura siguiente 8 120). En 14 de los 16 disparos de S3 la apertura siguiente quedó por encima del cierre del disparo: la diferencia no viene de gaps de apertura, sino del llenado que supone S2.
+- **El signo se invierte en el limpio crudo:** +0.057 R/fila (+0.029 por fecha, EE pareado 0.108), por dos filas COST que son duplicados de exposición (+5.02R).
+
+**Backfill** (`scripts/backfill_outcomes_v2_s3.py`): primero recalcula S2 de las 96 filas y aborta sin escribir si alguna difiere (coincidieron todas). Después calcula S3 con la lógica viva y de nuevo con las barras hasta la fecha del evento; si no coinciden, aborta (coincidieron todas). Los campos existentes quedaron idénticos byte a byte y S3 coincide con el que calculaba el reporte en las 85 filas medidas. Ninguna fila quedó con S3 pendiente. Es idempotente. `n_valid_sessions` no forma parte de la verificación: es un contador de la ventana que crece mientras está abierta (difiere en 5 filas).
+
+**Campos genéricos ambiguos** (no se renombran; quedan documentados):
+
+| Campo | Qué representa |
+|---|---|
+| `status_v2`, `days_to_outcome` | S2/S1, no el modelo principal |
+| `data_flags`, `max_bar_jump`, `n_flat_zero_bars` | barras hasta el disparo de **S2**; S3 puede salir después |
+| `data_error_reason` | detectores sobre la ventana de S2 y la salida de S1 |
+| `n_valid_sessions` | ventana completa al momento de evaluar, menos las barras planas hasta el disparo de S2 |
+| `entered`, `entry_*`, `risk_orig_ars`, `basis_*` | comunes a los tres modelos |
+
+**Pendiente:**
+- Definir en la auditoría de diciembre si el punto de decisión exige además una banda (por ejemplo, media − 1 EE > 0). Una media positiva con EE ~0,23R a 36 fechas no prueba ventaja.
+- S2/S1 mantienen el `>=` del vencimiento: revisar si hay laterales históricos de S2 resueltos antes de la apertura del día del vencimiento, sin ver esa rueda.
+- Los detectores (`price_jump`, `ratio_change`) no cubren las ruedas entre el disparo de S2 y la salida de S3; hoy no cambia nada (en las 48 filas en que S3 sale después que S2, el salto máximo es 6.6 % (NBIS 11-05) y no hay ningún cociente de split).
+- `outcomes_v2_suppressed.jsonl` (3 filas) no se completó con S3.
+- `outcome_tracker.summarize()` es solo v1: su migración a v2 queda pendiente. `outcomes.jsonl` y la deduplicación por exposición también siguen usando el stop por mínima de v1.
+
+**Archivos:** nuevo `scripts/backfill_outcomes_v2_s3.py`; modificados `analysis/reversal/outcomes_v2.py`, `scripts/outcomes_v2_report.py`, `scripts/backfill_outcomes_v2.py`, `tests/test_outcomes_v2.py`, `tests/test_outcomes_v2_report.py`, `data/reversal_tracking/outcomes_v2.jsonl`.
 
 **Estado:** Activa.
