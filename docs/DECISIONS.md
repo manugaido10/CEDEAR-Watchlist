@@ -2341,3 +2341,34 @@ Cambios de estado S2 → S3: 3 `stop_hit → lateral` en el limpio crudo (1 en e
 **Archivos:** nuevo `scripts/backfill_outcomes_v2_s3.py`; modificados `analysis/reversal/outcomes_v2.py`, `scripts/outcomes_v2_report.py`, `scripts/backfill_outcomes_v2.py`, `tests/test_outcomes_v2.py`, `tests/test_outcomes_v2_report.py`, `data/reversal_tracking/outcomes_v2.jsonl`.
 
 **Estado:** Activa.
+
+
+## 50 — 2026-11-30: Base de precios de los `.BA`: ajuste por dividendos inconsistente (documentación; `auto_adjust` no se toca)
+
+**Contexto:** medición de solo lectura del 2026-11-30 sobre `outcomes_v2` (dividendos y barras crudas de yfinance) y sobre el historial de `near_miss_outcomes.jsonl`. No cambia código ni datos.
+
+**Hallazgo 1 — Yahoo ajusta mal los dividendos de la mayoría de los `.BA`.** El precio está en ARS, pero `adjclose` se calcula restando el monto del dividendo **en USD**: el paso de ajuste medido coincide con USD / ratio / cierre (ARCO 09-21: 5.85e-6 contra ~9.3e-3 correcto). El dividendo que informa Yahoo sí está en ARS, pero con un tipo de cambio casi constante (~1 602), así que no es reproducible en el tiempo. De los 33 **CEDEARs del corpus de v2 con dividendo desde mayo**, 26 quedan sin ajuste efectivo y 7 bien ajustados (BNG, CVS, DAL, MU, NVO, SWKS, TMUS), más 2 locales bien ajustados (BBAR, VALO). `data/prices.py:55` pide `auto_adjust=True` para todos: **el cache tiene base mixta**. El universo completo no se midió.
+
+**Hallazgo 2 — efecto en v2.** 10 filas resueltas tienen un dividendo entre la barra de entrada y la de salida de S2 (0 splits). Con barras sin ajustar y el dividendo como flujo aparte neto de retención (30 %), el R medio del limpio deduplicado sube **+0.006R** y hay **0 cambios de estado**, tanto en S2 como en S3. Todo el delta viene de una fila (ARCO 09-16). Con retención de 0 % el delta en S2 es +0.008R.
+
+**Hallazgo 3 — deriva de `near_miss_outcomes`.** Viene de esa mezcla más el recálculo sin congelar: `near_miss_outcomes.py:144-182` reevalúa todos los registros en cada corrida. Las barras ajustadas con efecto se reescalan hacia atrás en cada ex-div, y el stop y la entrada registrados no. Entre corridas cambió el estado de filas ya resueltas: 1 entre el 11-20 y el 11-25 (COP 11-06, `target_5pct` → `target_8pct`; 4 filas con deriva de R > 0.005, BNG y COP) y 1 entre el 11-27 y el 11-30 (NEE 08-18; 7 filas, NEE y SPGI). Los cuatro tickers tienen ajuste efectivo y los cambios aparecen después de su ex-div (COP 11-16, BNG 11-17, SPGI 11-25, NEE 11-27). No se descompuso fila por fila cuánto viene de cada causa.
+
+El ejemplo es **NEE 08-18**: un cambio de estado espurio por mezcla de bases. El stop es inválido en la base en que se registró; en base cruda el papel sí rompe su stop equivalente (6835.70), por efecto del dividendo. La fila pasó de `lateral` (+0.61R) a `stop_hit` (−1.10R) entre `ce2989f` y `51f48d2`, sin ruedas nuevas en su ventana. El stop registrado (6787.56) no es crudo: está ajustado por el dividendo del 08-28 (entrada 7099.65 = 7150 × 0.992958), y desde el ex-div del 11-27 las barras llevan además × 0.993477:
+
+| Base | Stop | Mínimo del 08-31 | Resultado |
+|---|---|---|---|
+| Registrada el 11-30 (stop con 1 dividendo, barras con 2) | 6787.56 | 6755.64 | stop |
+| Coherente, ajustada por el 08-28 | 6787.56 | 6800.00 | sin stop |
+| Coherente, ajustada por ambos | 6743.28 | 6755.64 | sin stop |
+| Coherente, cruda | 6835.70 | 6800.00 | stop (6800 + dividendo 49.61 > 6835.70) |
+
+**Hallazgo 4 — bug latente en `outcomes_v2.py:426` y `:688`:** `next_open_ars` se usa sin reescalar contra barras reescaladas cuando un ex-div con ajuste efectivo cae después de la barra de entrada y antes de que v1 registre la apertura. `outcome_tracker.py:230` guarda la apertura en la base del cache al evaluar v1, no en base cruda. Hoy afecta a 0 filas: en las 76 con `next_open_ars`, coincide con la apertura cruda (error < 1e-4). Reproducido con datos sintéticos (dividendo de 1 %: entrada 990 en lugar de 1000).
+
+**Decisión:**
+1. **No tocar `auto_adjust` ahora:** las barras ajustadas alimentan indicadores y gates, y cambiar la base los mueve a todos a la vez.
+2. Se resuelve en **v2 fase 2 (near-misses)**.
+3. **No se calibra con `near_miss_outcomes` hasta entonces.**
+
+**Archivos:** solo `docs/DECISIONS.md`.
+
+**Estado:** Activa (documentación; corrección pendiente en v2 fase 2).
