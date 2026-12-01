@@ -435,9 +435,9 @@
     "entry_price_ars": 39000.0,
     "score_at_entry": 70.0,
     "invalidation_at_entry_ars": 38399.06,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-12-01",
+    "close_reason": "target"
   },
   {
     "symbol": "HIMS.BA",
