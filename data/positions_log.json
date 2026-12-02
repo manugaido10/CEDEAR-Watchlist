@@ -424,9 +424,9 @@
     "entry_price_ars": 14900.0,
     "score_at_entry": 73.0,
     "invalidation_at_entry_ars": 13977.15,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-12-02",
+    "close_reason": "stop"
   },
   {
     "symbol": "ADI.BA",
@@ -446,6 +446,28 @@
     "entry_price_ars": 6615.0,
     "score_at_entry": 95.0,
     "invalidation_at_entry_ars": 6451.75,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "ASML.BA",
+    "source": "reversal",
+    "open_date": "2026-12-02",
+    "entry_price_ars": 15970.0,
+    "score_at_entry": 63.0,
+    "invalidation_at_entry_ars": 15267.5,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "BMNR.BA",
+    "source": "reversal",
+    "open_date": "2026-12-02",
+    "entry_price_ars": 3082.5,
+    "score_at_entry": 63.0,
+    "invalidation_at_entry_ars": 2898.36,
     "status": "open",
     "close_date": null,
     "close_reason": null
