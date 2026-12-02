@@ -110,6 +110,36 @@ class TestScannerApplication:
         assert opp.tradeable is True
 
 
+class TestUnverifiedB3NeverGates:
+    """Marking B3 as unverified must not change any gate decision (fail-open: no date)."""
+
+    def test_gate_is_identical_for_every_b3_universe_entry(self):
+        import json
+        from datetime import timedelta
+        from pathlib import Path
+
+        from data.dividends import SOURCE_UNVERIFIED_B3
+
+        snap = json.loads(Path("data/universe_snapshot.json").read_text(encoding="utf-8"))
+        b3 = [t for t in snap["tickers"] if t.get("market") in ("B3", "BOVESPA")]
+        assert b3  # the snapshot has B3/BOVESPA entries (20 on 2026-12-01; count changes with the universe)
+        before, after = ExDividendResult(), ExDividendResult(ex_div_source=SOURCE_UNVERIFIED_B3)
+        for _ in b3:
+            for i in range(7):
+                for stop in (None, 0.01, 0.0484, 0.0588, 0.2):
+                    d = DATA_DATE + timedelta(days=i)
+                    assert check_ex_dividend_gate(after, stop, d) is None
+                    assert check_ex_dividend_gate(after, stop, d) == check_ex_dividend_gate(before, stop, d)
+
+    def test_opportunity_with_unverified_status_stays_tradeable(self):
+        from data.dividends import SOURCE_UNVERIFIED_B3
+
+        opp = _opp(ex_dividend=ExDividendResult(ex_div_source=SOURCE_UNVERIFIED_B3),
+                   instrumentation=PriceInstrumentation(stop_dist_pct=STOP))
+        _apply_ex_dividend_gate(opp, DATA_DATE)
+        assert opp.tradeable is True and opp.suppression_reason is None
+
+
 class TestRecordingAndReport:
     def test_blocked_signal_is_recorded_without_opening_a_paper_position(self, tmp_path, monkeypatch):
         import analysis.reversal.signal_registry as sr

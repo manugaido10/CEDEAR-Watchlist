@@ -6,12 +6,15 @@ ex-date gap can trip the stop with no reversal failure). No decision is stored
 at write time: the "contaminated" filter is computed in analysis/query.py.
 
 Fields (all None when there is no data — same pattern as calendar_stale):
-  ex_div_date_raw   ISO date exactly as Yahoo reports it (``Ticker.calendar``).
+  ex_div_date_raw   ISO date as Yahoo reports it: the UTC date of the
+                    ``exDividendDate`` epoch (see _fetch_raw: ``Ticker.calendar``
+                    converts it with the LOCAL timezone and lands a day early
+                    east of UTC-0, DECISIONS #52).
   ex_div_date       EFFECTIVE ISO date of the ADR/CEDEAR ex-dividend. Equal to
-                    ex_div_date_raw, except for ADRs of B3-listed companies
-                    (B3_ADR_UNDERLYINGS), where Yahoo's calendar carries the B3
-                    date and the NYSE/BYMA ex-date is the next business day
-                    (DECISIONS #40/#41): raw + 1 business day.
+                    ex_div_date_raw. The +1 business day shift for ADRs of B3
+                    companies (DECISIONS #41) is DISABLED since #52: it
+                    compensated the timezone artifact, Yahoo's UTC date already is
+                    the ADR's ex-date. ``shift_b3`` stays in the pure builder.
   ex_div_amount     USD per underlying share.
   ex_div_yield_pct  amount / last underlying close, as a FRACTION (0.034 = 3.4%),
                     the same unit as stop_dist_pct so both compare directly.
@@ -20,10 +23,13 @@ Fields (all None when there is no data — same pattern as calendar_stale):
                     already includes the drop); False when it is later; None when
                     there is no date or no data_date to compare against.
 
-yfinance only exposes the upcoming ex-date (``Ticker.calendar``); the upcoming
+yfinance only exposes the upcoming ex-date (``Ticker.calendar`` / ``info``); the upcoming
 *amount* is not published until after the ex-date. When no dividend entry
 matches the ex-date, ``lastDividendValue`` is used as an estimate and the source
 says so — it is never presented as the confirmed amount.
+
+B3/BOVESPA underlyings: when the check is empty, ex_div_source is
+``SOURCE_UNVERIFIED_B3`` and every other field stays None (explicit "not verified").
 
 Only applicable to CEDEARs (symbol_underlying != None). Never raises.
 """
@@ -34,13 +40,14 @@ import math
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Callable, Dict, Optional
 
 import numpy as np
 import yfinance as yf
 
 from data.earnings import _is_excluded_underlying
+from data.market_calendar import CALENDAR_B3, calendar_for_market
 
 logger = logging.getLogger(__name__)
 
@@ -51,9 +58,12 @@ AMOUNT_MATCH_TOLERANCE_DAYS = 1
 _ROUND_AMOUNT = 4
 _ROUND_YIELD = 4
 
-# ADRs (NYSE/NASDAQ underlyings) of companies listed on B3. For these, Yahoo's
-# forward-looking calendar reports the B3 ex-date, one business day before the
-# NYSE/BYMA ex-date on which the CEDEAR actually drops (DECISIONS #41).
+# ADRs (NYSE/NASDAQ underlyings) of companies listed on B3. DECISIONS #41 shifted their
+# Yahoo date +1 business day (B3 date -> NYSE/BYMA date). DECISIONS #52 showed that the
+# date it shifted was Yahoo's epoch converted with the local timezone (one day early):
+# the UTC date already equals the ADR's dividend-history date (UGP, VALE, ITUB, PBR,
+# BBD, ABEV, GGB: 7/7), so the shift is no longer applied. The set is kept (tests and
+# the offset evidence below) in case a B3-date source is added.
 # Explicit on purpose: the universe has no country field and data/ must not
 # import from analysis/. tests/test_dividends.py cross-checks this set against
 # the universe snapshot and the Brazil table in analysis/reversal/news_check.py.
@@ -76,6 +86,12 @@ B3_ADR_NOT_SHIFTED = {
 
 SOURCE_YFINANCE = "yfinance"  # date from calendar; amount confirmed in history, or absent
 SOURCE_YFINANCE_ESTIMATE = "yfinance_last_dividend_estimate"  # amount = last paid dividend
+# Underlying listed on B3/BOVESPA whose check came back empty (today: the B3 codes are in
+# yfinance_exclusions.json, so no query is made; the bare code, e.g. "PETR3", is also
+# unknown to Yahoo). "No data" there means "not verified", not "no dividend" (DECISIONS
+# #51). Only ex_div_source is set; date, amount, yield and stale stay None, so the gate
+# (fail-open on a missing date) behaves exactly as before.
+SOURCE_UNVERIFIED_B3 = "unverified_b3"
 
 
 @dataclass
@@ -182,8 +198,38 @@ def build_ex_dividend_result(
     )
 
 
+def _utc_date_of_epoch(value: Any) -> Optional[date]:
+    """UTC calendar date of a Yahoo epoch (seconds). None if not a finite number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, np.integer, np.floating)):
+        return None
+    if not math.isfinite(float(value)):
+        return None
+    try:
+        return datetime.fromtimestamp(float(value), tz=timezone.utc).date()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _utc_ex_date(calendar_date: Optional[date], info: Any) -> Optional[date]:
+    """Ex-date from ``info['exDividendDate']`` read as UTC, falling back to the calendar's.
+
+    ``Ticker.calendar`` builds its date with ``datetime.fromtimestamp(epoch)`` (LOCAL
+    timezone); Yahoo stamps the epoch at 00:00 UTC, so on a machine east of UTC-0 (Buenos
+    Aires) the date comes out one day early: ADI Monday 12-07 read as Sunday 12-06
+    (DECISIONS #52). The epoch date is used only when it is within one day of the
+    calendar's, so an unrelated or stale ``info`` value never replaces it.
+    """
+    epoch_date = _utc_date_of_epoch(info.get("exDividendDate") if isinstance(info, dict) else None)
+    if epoch_date is not None and calendar_date is not None \
+            and abs((epoch_date - calendar_date).days) <= 1:
+        return epoch_date
+    return calendar_date
+
+
 def _fetch_raw(symbol_underlying: str) -> RawExDividend:
-    """Network: calendar (+ history and info only when an ex-date exists)."""
+    """Network: calendar (+ history and info only when an ex-date exists).
+
+    The ex-date is the UTC date of ``info['exDividendDate']`` (see _utc_ex_date)."""
     ticker = yf.Ticker(symbol_underlying)
     cal = ticker.calendar
     ex_date = cal.get("Ex-Dividend Date") if isinstance(cal, dict) else None
@@ -198,6 +244,7 @@ def _fetch_raw(symbol_underlying: str) -> RawExDividend:
             paid = hist["Dividends"][hist["Dividends"] > 0]
             raw.dividends = {idx.date(): float(v) for idx, v in paid.items()}
     info = ticker.info
+    raw.calendar_ex_date = _utc_ex_date(_as_date(ex_date), info)
     if isinstance(info, dict):
         raw.last_dividend_value = info.get("lastDividendValue")
     return raw
@@ -207,8 +254,26 @@ def check_ex_dividend(
     symbol_underlying: str,
     data_date: Optional[date] = None,
     fetcher: Callable[[str], RawExDividend] = _fetch_raw,
+    market: Optional[str] = None,
 ) -> ExDividendResult:
-    """Ex-dividend instrumentation for a CEDEAR underlying. Never raises."""
+    """Ex-dividend instrumentation for a CEDEAR underlying. Never raises.
+
+    ``market`` is the listing market of the underlying. For B3/BOVESPA an empty
+    result is returned as ``ExDividendResult(ex_div_source=SOURCE_UNVERIFIED_B3)``
+    instead of the all-None result, so "no data" is explicit. A result with any
+    data, and every non-B3 result, is returned untouched. No data source changes.
+    """
+    result = _check_ex_dividend(symbol_underlying, data_date, fetcher)
+    if calendar_for_market(market) == CALENDAR_B3 and result == ExDividendResult():
+        return ExDividendResult(ex_div_source=SOURCE_UNVERIFIED_B3)
+    return result
+
+
+def _check_ex_dividend(
+    symbol_underlying: str,
+    data_date: Optional[date],
+    fetcher: Callable[[str], RawExDividend],
+) -> ExDividendResult:
     if _is_excluded_underlying(symbol_underlying):
         logger.debug("check_ex_dividend(%s): skipped (yfinance_exclusions)", symbol_underlying)
         return ExDividendResult()
@@ -224,7 +289,8 @@ def check_ex_dividend(
                 symbol_underlying, EX_DIV_FETCH_TIMEOUT_SEC,
             )
             return ExDividendResult()
-        return build_ex_dividend_result(raw, data_date, shift_b3=is_b3_adr(symbol_underlying))
+        # shift_b3 is not applied (DECISIONS #52): Yahoo's UTC date is already the ADR's.
+        return build_ex_dividend_result(raw, data_date)
     except Exception as exc:
         logger.warning("check_ex_dividend(%s): %s — no data", symbol_underlying, exc)
         return ExDividendResult()

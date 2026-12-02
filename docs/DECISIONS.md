@@ -2373,3 +2373,71 @@ El ejemplo es **NEE 08-18**: un cambio de estado espurio por mezcla de bases. El
 **Archivos:** solo `docs/DECISIONS.md`.
 
 **Estado:** Activa (documentación; corrección pendiente en v2 fase 2).
+
+
+## 51 — 2026-12-01: Ex-dividendo de subyacentes B3/BOVESPA: estado explícito "no verificable" (sin cambio de fuente ni de gate)
+
+**Contexto:** verificación de solo lectura de la corrida del 2026-12-01. Las filas de PETR3 en `signals.jsonl` traen todos los `ex_div_*` en `null`, sin distinguir "no hay dividendo" de "no se pudo verificar". Fecha ex-derechos de PETR3 según fuentes secundarias web (Status Invest, Meus Dividendos): **2026-12-22** (fecha de registro 2026-12-21), R$ 1,18732774 por acción, aprobado el 2026-11-10; consultadas el 2026-11-30, el 2026-12-01 y el 2026-12-02. **Manu cita un 6-K de Petrobras del 2026-11-23 con ex 2026-12-08 y R$ 1,21035949 por acción; ni la búsqueda web ni Yahoo muestran ese monto y el documento no se leyó: la fecha y el monto de PETR3 quedan sin confirmar contra el 6-K.**
+
+**Hallazgos:**
+1. **El vacío viene de `yfinance_exclusions.json`, no de la red.** Los 19 subyacentes B3 con símbolo (ABEV3, BBAS3, BBDC3, BPAC11, CSNA3, HAPV3, ITUB3, LREN3, MGLU3, NATU3, PETR3, PRIO3, RENT3, SBSP3, SUZB3, TIMS3, VALE3, VIVT3, WEGE3) están excluidos, y `check_ex_dividend` devuelve el resultado vacío en `_check_ex_dividend` (`data/dividends.py`) sin consultar a Yahoo. RCTB4.BA tiene `symbol_underlying = null`: el bloque de earnings/ex-div del scanner (`reversal_scanner.py:730`) no corre para él.
+2. **Lectura manual del 2026-12-01** (una sola, cache de yfinance efímero): `yf.Ticker("PETR3")` responde 404; `PETR3.SA` devuelve `Ex-Dividend Date` = 2026-12-07 en `Ticker.calendar`, y ningún dividendo pagado desde el 11-01. El código no maneja el sufijo `.SA` en ningún punto. **Corrección del 2026-12-02 (ver #52):** el 12-07 era un artefacto de zona horaria; el epoch `info["exDividendDate"]` es 2026-12-08 00:00 UTC, es decir **12-08**, coincidente con la fecha que Manu cita del 6-K. Además `info["lastDividendDate"]` = 2026-12-22 UTC y `lastDividendValue` = 1,187328 (el monto de R$ 1,18732774 del anuncio del 11-10); la serie `dividends` de Yahoo no trae ni el 12-08 ni el 12-22. Queda abierto cuál de las dos fechas (12-08, 12-22) es la ex de PETR3 y a qué monto corresponde cada una. La hipótesis previa ("plazo de no residentes de una distribución anterior") queda **descartada**: el 12-07 no era una fecha de Yahoo sino un corrimiento de un día.
+3. **Medición asociada (sin cambio de código):** `_is_exposure_duplicate` (`outcome_tracker.py:534-588`) decide con el outcome v1. Con el de S3 (`days_s3`) en su lugar, los veredictos de las 18 señales desde el 2026-11-01 no cambian (3 duplicadas en ambos casos: PETR3 11-30, PETR3 12-01, HIMS 12-01).
+
+**Decisión (cambio de lógica; ni umbral ni fuente):**
+1. Para subyacentes con mercado B3/BOVESPA (`calendar_for_market == "b3"`), si el chequeo de ex-dividendo vuelve vacío (exclusión, timeout, error o sin fecha), `check_ex_dividend` devuelve `ExDividendResult(ex_div_source="unverified_b3")`. Fecha, monto, yield y `ex_div_stale` siguen en `null`. Un resultado con datos y todo resultado de otro mercado no cambian.
+2. Sin cambio de esquema: `signals.jsonl` mantiene las 6 claves `ex_div_*`; solo aparece un valor nuevo en `ex_div_source`. `analysis/query.py` (`is_div_contaminated`) no mira `ex_div_source`.
+3. El reporte de reversiones agrega `⚠ Ex-dividendo no verificable (subyacente B3)` justo después de la advertencia de earnings. La condición es el `ex_div_source` del resultado, no el mercado.
+4. **El gate no cambia.** Con fecha y yield en `null`, `check_ex_dividend_gate` sigue devolviendo `None` (fail-open, `suppression.py:246-247`). Verificado en memoria: para las 19 entradas con chequeo, la decisión es idéntica antes y después en 35 combinaciones de `data_date` y `stop_dist_pct` cada una (todas `None`).
+5. **No se agrega `.SA`, no se cambia ninguna fuente y no se tocan las exclusiones.** Qué hacer con el dato de B3 (sacar de las exclusiones, usar `.SA`, otra fuente) queda como decisión aparte.
+6. **RCTB4.BA queda fuera** (decisión de Manu): no recibe el estado ni la advertencia. Cubrirlo exigiría sacar el chequeo del bloque que depende de `symbol_underlying`.
+
+**Alternativas descartadas:**
+- *Dejar todo en `null` sin marca.* No distingue "no hay dividendo" de "no se pudo verificar"; es el problema que origina la entrada.
+- *Habilitar `.SA` o sacar los B3 de las exclusiones ahora.* Cambia la fuente y exige decidir el tratamiento de fecha; la fecha de PETR3 sigue sin confirmar (12-08 vs 12-22). Queda como decisión aparte.
+- *Campo nuevo en el esquema (por ejemplo `ex_div_verified`).* Rompe las 6 claves `ex_div_*` y a quienes las leen; un valor nuevo en `ex_div_source` alcanza.
+- *Advertencia según el mercado del subyacente en lugar del `ex_div_source`.* Mostraría la advertencia aun si algún día el chequeo B3 devuelve datos; se eligió la condición sobre el resultado.
+- *Cubrir también RCTB4.BA.* Descartada por Manu (punto 6).
+
+**Consecuencia:** para los B3, `ex_div_in_window` y la contaminación por dividendo siguen sin poder medirse; ahora la falta de dato queda registrada en cada fila.
+
+**Pendiente:**
+- Leer el 6-K del 2026-11-23 y confirmar fecha ex y monto de PETR3 (12-08 con R$ 1,21035949 frente a 12-22 con R$ 1,18732774) antes de usar `PETR3.SA` como fuente.
+- Si el chequeo de B3 se habilita (`.SA` y/o salir de las exclusiones), definir cómo se trata el corrimiento de fecha de los subyacentes locales (hoy solo hay corrimiento para los ADRs de empresas B3, #41).
+
+**Archivos:** modificados `data/dividends.py`, `analysis/reversal/reversal_scanner.py`, `tests/test_dividends.py`, `tests/test_ex_dividend_gate.py`, `docs/DECISIONS.md`.
+
+**Estado:** Activa.
+
+
+## 52 — 2026-12-02: Fecha ex-dividendo de yfinance en UTC (corrige el corrimiento de zona horaria) y se deshabilita el +1 día hábil de ADRs de B3 (corrige a #41)
+
+**Contexto:** la verificación del 2026-12-02 mostró fechas ex-dividendo guardadas en fin de semana (ADI 2026-12-06, domingo) y un día antes de la oficial (BMNR 12-07 contra 12-08). `Ticker.calendar` de yfinance arma la fecha con `datetime.fromtimestamp(epoch)`, es decir **en la zona horaria local**. Yahoo estampa `exDividendDate` a las 00:00 UTC; en Buenos Aires (UTC-3) la fecha cae un día antes.
+
+**Evidencia (2026-12-02, solo lectura):**
+1. Con `TZ=UTC` `calendar` da ADI 12-07, BMNR 12-08, PETR3.SA 12-08; con `TZ=America/Argentina/Buenos_Aires` da 12-06, 12-07, 12-07. El epoch de `info["exDividendDate"]` es el mismo en ambos casos.
+2. En 10 de 10 tickers revisados (UGP, VALE, ABEV, GGB, ITUB, PBR, BBD, KO, ASML, ADI) la fecha UTC de `info["lastDividendDate"]` coincide con la última fecha del historial `Dividends` del propio ticker; `calendar` queda un día antes en todos.
+3. **El +1 día hábil de #41 compensaba ese artefacto.** Para UGP (señal del 11-25) `calendar` daba 11-24; el epoch es 11-25, la fecha ex real del ADR. #41 interpretó el 11-24 como "fecha de B3" y lo corrió a 11-25: la fecha efectiva coincidía por casualidad. Los tickers que no son ADRs de B3 (KO, ASML, ADI, BMNR) quedaban un día antes, sin corrección.
+
+**Decisión (cambio de lógica; ni umbral ni fuente):**
+1. `_fetch_raw` toma la fecha ex de `info["exDividendDate"]` leída como **UTC** (`_utc_ex_date`). Se usa solo si difiere a lo sumo un día de la fecha de `calendar`; si falta, no es un número finito o está lejos (valor viejo), se conserva la de `calendar`. No hay llamadas nuevas: `info` ya se pedía cuando existe una fecha.
+2. **Se deja de aplicar el corrimiento +1 día hábil a `B3_ADR_UNDERLYINGS`** (`check_ex_dividend` ya no pasa `shift_b3`). Aplicarlo sobre la fecha UTC dejaría a UGP en 11-26. El conjunto, `is_b3_adr`, `B3_ADR_NOT_SHIFTED` y el parámetro `shift_b3` del constructor puro se conservan (los tests y la evidencia de desfase entre ADR y acción local de #41 siguen valiendo para una eventual fuente con fecha B3).
+3. `ex_div_date_raw` pasa a ser la fecha UTC del epoch; `ex_div_date` es igual a `ex_div_date_raw` para todos los subyacentes.
+4. **El gate no cambia.** Sí cambian las fechas que lee: un día después para los no-ADR-B3 (en la dirección correcta) y sin cambio para los ADRs de B3.
+
+**Alternativas descartadas:**
+- *Fijar `TZ=UTC` al correr el scanner.* Depende del entorno de cada corrida y de que nadie importe el módulo en otro contexto; el error volvería sin avisar.
+- *Sumar un día a la fecha de `calendar`.* Solo vale al este de UTC-0 y se rompe en un servidor en UTC o al oeste.
+- *Conservar el +1 de ADRs de B3 sobre la fecha UTC.* Daría UGP 11-26, un día después de la fecha ex real (11-25).
+- *Leer la fecha de `Dividends` del historial.* Es pasado: el próximo dividendo no está.
+
+**Datos ya registrados:** `signals.jsonl` no se reescribe. De las 110 filas, 6 traen fecha ex: UGP 11-25 y 11-27 (efectiva 11-25: coincide con la nueva), ADI 11-27 y 11-30 (guardada 12-06, correcta 12-07), ASML 12-02 (10-26, correcta 10-27) y BMNR 12-02 (12-07, correcta 12-08). Ninguna señal fue bloqueada por el gate. `ex_div_in_window` y `basis_uncertain` de las dos filas de ADI no cambian (12-06 y 12-07 están dentro de la ventana). Las filas nuevas ya salen con la fecha UTC.
+
+**Límites conocidos:**
+- `data/earnings.py` usa `Ticker.calendar["Earnings Date"]`, con la misma conversión local. Yahoo estampa los resultados a media jornada UTC (13:30, 21:00), donde un corrimiento de -3 h no cambia el día; si hubiera uno en madrugada UTC, sí. No se tocó; queda para revisar.
+- La aritmética de días hábiles sigue sin modelar feriados.
+- Con la fecha UTC, el desfase de #41 (ADR vs acción local de B3) ya no se corrige: si una fuente B3 se habilita, hay que decidir si se reintroduce.
+
+**Archivos:** `data/dividends.py`, `tests/test_dividends.py`.
+
+**Estado:** Activa. Corrige el punto 1 de #41 y el corrimiento de `ex_div_date_raw`.

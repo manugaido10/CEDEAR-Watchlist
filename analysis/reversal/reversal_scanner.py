@@ -17,7 +17,7 @@ import pandas as pd
 
 from data.cache import Cache
 from data.models import AssetType, FetchStatus, TickerBundle
-from data.dividends import ExDividendResult, check_ex_dividend
+from data.dividends import SOURCE_UNVERIFIED_B3, ExDividendResult, check_ex_dividend
 from data.earnings import check_earnings_warning
 from analysis.filter2_deep_dive.filter2_models import FundamentalState
 from analysis.reversal.volume_sessions import (
@@ -734,7 +734,13 @@ def _evaluate_bundle(
         opp.earnings_status = result.status.value
         opp.days_to_earnings = result.days_to_earnings
         opp.earnings_calendar_stale = result.calendar_stale
-        opp.ex_dividend = check_ex_dividend(bundle.metadata.symbol_underlying, data_date=data_date)
+        opp.ex_dividend = check_ex_dividend(
+            bundle.metadata.symbol_underlying,
+            data_date=data_date,
+            market=bundle.metadata.market,
+        )
+        if opp.ex_dividend.ex_div_source == SOURCE_UNVERIFIED_B3:
+            opp.warnings.append("⚠ Ex-dividendo no verificable (subyacente B3)")
 
     return opp
 

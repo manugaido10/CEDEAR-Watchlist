@@ -13,6 +13,7 @@ import pytest
 from data.dividends import (
     B3_ADR_NOT_SHIFTED,
     B3_ADR_UNDERLYINGS,
+    SOURCE_UNVERIFIED_B3,
     SOURCE_YFINANCE,
     SOURCE_YFINANCE_ESTIMATE,
     ExDividendResult,
@@ -126,8 +127,11 @@ class TestBuild:
 
 
 class TestB3Normalisation:
+    """The pure builder keeps the +1 business day option (``shift_b3``). The live path no
+    longer applies it (DECISIONS #52); see TestUtcExDate."""
+
     def test_b3_adr_effective_date_is_raw_plus_one_business_day(self):
-        """UGP 2026-11-25: Yahoo calendar says 11-24 (B3), NYSE/BYMA ex-date is 11-25."""
+        """Builder with shift_b3=True: raw 11-24 -> 11-25 (the old #41 reading of UGP)."""
         raw = RawExDividend(calendar_ex_date=date(2026, 11, 24), last_close=5.25,
                             last_dividend_value=0.193)
         res = build_ex_dividend_result(raw, DATA_DATE, shift_b3=True)
@@ -160,12 +164,13 @@ class TestB3Identification:
         # non-Brazilian ADRs, and the documented Brazil-based exceptions
         assert not is_b3_adr("KO") and not is_b3_adr("VIV") and not is_b3_adr("XP")
 
-    def test_check_applies_the_shift_only_to_b3_adrs(self):
-        raw = RawExDividend(calendar_ex_date=date(2026, 11, 24), last_close=5.0, last_dividend_value=0.2)
+    def test_check_does_not_shift_b3_adrs_since_decision_52(self):
+        """#41 shifted UGP +1 business day; #52 disabled it (the shifted date was the
+        timezone artifact). B3 ADRs and the rest are treated alike."""
+        raw = RawExDividend(calendar_ex_date=date(2026, 11, 25), last_close=5.0, last_dividend_value=0.2)
         ugp = check_ex_dividend("UGP", data_date=DATA_DATE, fetcher=lambda s: raw)
         ko = check_ex_dividend("KO", data_date=DATA_DATE, fetcher=lambda s: raw)
-        assert ugp.ex_div_date == date(2026, 11, 25)
-        assert ko.ex_div_date == date(2026, 11, 24)
+        assert ugp.ex_div_date == ko.ex_div_date == date(2026, 11, 25)
 
     def _universe(self):
         path = Path(__file__).resolve().parents[1] / "data" / "universe_snapshot.json"
@@ -219,6 +224,102 @@ class TestCheck:
             res = check_ex_dividend("ROKU", data_date=DATA_DATE, fetcher=fetcher)
         assert res == ExDividendResult()
         fetcher.assert_not_called()
+
+
+class TestUnverifiedB3:
+    """Empty check on a B3/BOVESPA underlying is explicit; nothing else changes."""
+
+    @pytest.mark.parametrize("market", ["B3", "BOVESPA", " b3 "])
+    def test_empty_result_on_b3_is_marked_unverified(self, market):
+        res = check_ex_dividend("PETR3", data_date=DATA_DATE, fetcher=lambda s: RawExDividend(),
+                                market=market)
+        assert res == ExDividendResult(ex_div_source=SOURCE_UNVERIFIED_B3)
+        assert res.to_record() == {
+            "ex_div_date_raw": None, "ex_div_date": None, "ex_div_amount": None,
+            "ex_div_yield_pct": None, "ex_div_source": SOURCE_UNVERIFIED_B3,
+            "ex_div_stale": None,
+        }
+
+    @pytest.mark.parametrize("market", [None, "NYSE", "NASDAQ", "BYMA", "OTC US"])
+    def test_empty_result_elsewhere_stays_empty(self, market):
+        res = check_ex_dividend("KO", data_date=DATA_DATE, fetcher=lambda s: RawExDividend(),
+                                market=market)
+        assert res == ExDividendResult()
+
+    def test_b3_result_with_data_is_untouched(self):
+        raw = RawExDividend(calendar_ex_date=date(2026, 12, 7), last_close=30.0,
+                            dividends={date(2026, 12, 7): 0.6})
+        # PETR3 is in yfinance_exclusions.json (the real reason its check is empty);
+        # lift that here so the fetcher result is what gets returned.
+        with patch("data.dividends._is_excluded_underlying", return_value=False):
+            res = check_ex_dividend("PETR3", data_date=DATA_DATE, fetcher=lambda s: raw, market="B3")
+        assert res.ex_div_source == SOURCE_YFINANCE
+        assert res.ex_div_date == date(2026, 12, 7)
+
+    def test_b3_fetch_failure_is_unverified(self):
+        def boom(_s):
+            raise RuntimeError("404")
+        res = check_ex_dividend("PETR3", data_date=DATA_DATE, fetcher=boom, market="B3")
+        assert res == ExDividendResult(ex_div_source=SOURCE_UNVERIFIED_B3)
+
+    def test_b3_excluded_underlying_is_unverified_without_fetching(self):
+        fetcher = MagicMock()
+        with patch("data.dividends._is_excluded_underlying", return_value=True):
+            res = check_ex_dividend("PETR3", data_date=DATA_DATE, fetcher=fetcher, market="B3")
+        assert res == ExDividendResult(ex_div_source=SOURCE_UNVERIFIED_B3)
+        fetcher.assert_not_called()
+
+
+def _epoch(y, m, d):
+    from datetime import timezone
+    return int(datetime(y, m, d, tzinfo=timezone.utc).timestamp())
+
+
+class TestUtcExDate:
+    """Yahoo stamps exDividendDate at 00:00 UTC; Ticker.calendar converts it with the
+    LOCAL timezone, so east of UTC-0 it is one day early (ADI Monday 12-07 -> 12-06)."""
+
+    def _ticker(self, calendar, info):
+        t = MagicMock()
+        t.calendar = calendar
+        t.history.return_value = None
+        t.info = info
+        return t
+
+    def test_epoch_utc_date_replaces_the_timezone_shifted_calendar_date(self):
+        import data.dividends as dv
+        t = self._ticker({"Ex-Dividend Date": date(2026, 12, 6)},          # Sunday, as read at UTC-3
+                         {"exDividendDate": _epoch(2026, 12, 7)})
+        with patch.object(dv.yf, "Ticker", return_value=t):
+            assert dv._fetch_raw("ADI").calendar_ex_date == date(2026, 12, 7)
+
+    def test_calendar_date_is_kept_when_info_has_no_epoch(self):
+        import data.dividends as dv
+        for info in ({}, {"exDividendDate": None}, {"exDividendDate": "x"}, None):
+            t = self._ticker({"Ex-Dividend Date": date(2026, 12, 6)}, info)
+            with patch.object(dv.yf, "Ticker", return_value=t):
+                assert dv._fetch_raw("ADI").calendar_ex_date == date(2026, 12, 6)
+
+    def test_calendar_date_is_kept_when_epoch_is_unrelated(self):
+        import data.dividends as dv
+        t = self._ticker({"Ex-Dividend Date": date(2026, 12, 6)},
+                         {"exDividendDate": _epoch(2026, 9, 1)})            # stale: > 1 day apart
+        with patch.object(dv.yf, "Ticker", return_value=t):
+            assert dv._fetch_raw("ADI").calendar_ex_date == date(2026, 12, 6)
+
+    def test_epoch_helper_rejects_non_finite_and_non_numbers(self):
+        import data.dividends as dv
+        for bad in (None, True, "1796601600", float("nan"), float("inf"), 10 ** 30):
+            assert dv._utc_date_of_epoch(bad) is None
+        assert dv._utc_date_of_epoch(_epoch(2026, 12, 7)) == date(2026, 12, 7)
+
+    def test_b3_adr_date_is_not_shifted_in_the_live_path(self):
+        """UGP: Yahoo's UTC date 11-25 IS the ADR ex-date (dividend history 11-25)."""
+        raw = RawExDividend(calendar_ex_date=date(2026, 11, 25), last_close=5.25,
+                            last_dividend_value=0.193)
+        res = check_ex_dividend("UGP", data_date=date(2026, 11, 24), fetcher=lambda s: raw)
+        assert res.ex_div_date == res.ex_div_date_raw == date(2026, 11, 25)
+        assert res.ex_div_stale is False
 
 
 class TestFetchRawOffline:
@@ -341,6 +442,53 @@ def test_evaluate_bundle_propagates_ex_dividend(monkeypatch):
         opp = _evaluate_bundle(bundle)
     assert seen["sym"] == "CCC"  # the underlying, not the .BA symbol
     assert opp.ex_dividend is ex
+
+
+def _b3_bundle_and_metrics():
+    import numpy as np
+    from analysis.reversal.instrumentation import PriceInstrumentation
+    from analysis.reversal.reversal_scanner import _BundleMetrics
+
+    n = 250
+    df = pd.DataFrame({"open": [100.0] * n, "high": [101.0] * n, "low": [99.0] * n,
+                       "close": [100.0] * n, "volume": [1e6] * n})
+    metrics = _BundleMetrics(
+        symbol="PETR3.BA", name="P", asset_type="cedear", close=df["close"].values, df=df,
+        entry_price_ars=100.0, weekly_trend="neutral", weekly_strength=11.0, rsi=35.0,
+        rsi_series=np.full(n, 35.0), vol_ratio=0.5, support_result=(99.0, "MA50", 0.01),
+        catalysts=["RSI bullish divergence"], fundamentals_ok=True, adv_ars=1e9,
+        instrumentation=PriceInstrumentation(),
+    )
+    return metrics
+
+
+@pytest.mark.parametrize("source,expect_warning", [(SOURCE_UNVERIFIED_B3, True), (None, False),
+                                                   (SOURCE_YFINANCE, False)])
+def test_evaluate_bundle_warns_when_b3_ex_dividend_is_unverified(monkeypatch, source, expect_warning):
+    from analysis.reversal.reversal_scanner import _evaluate_bundle
+    from data.earnings import EarningsCheckResult, EarningsCheckStatus
+
+    seen = {}
+
+    def fake(sym, *a, **k):
+        seen.update(k)
+        return ExDividendResult(ex_div_source=source)
+
+    monkeypatch.setattr("analysis.reversal.reversal_scanner.check_ex_dividend", fake)
+    bundle = MagicMock()
+    bundle.metadata.symbol_underlying = "PETR3"
+    bundle.metadata.market = "B3"
+    with patch("analysis.reversal.reversal_scanner._compute_metrics",
+               return_value=_b3_bundle_and_metrics()), \
+         patch("analysis.reversal.reversal_scanner.check_earnings_warning",
+               return_value=EarningsCheckResult(EarningsCheckStatus.UNVERIFIED,
+                                                message="⚠ earnings no verificable")):
+        opp = _evaluate_bundle(bundle)
+    assert seen["market"] == "B3"      # the listing market reaches the check
+    warning = "⚠ Ex-dividendo no verificable (subyacente B3)"
+    assert (warning in opp.warnings) is expect_warning
+    if expect_warning:  # right after the earnings warning
+        assert opp.warnings.index(warning) == opp.warnings.index("⚠ earnings no verificable") + 1
 
 
 def test_evaluate_bundle_argentine_stock_has_empty_ex_dividend(monkeypatch):
