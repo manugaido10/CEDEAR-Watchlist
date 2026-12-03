@@ -471,5 +471,16 @@
     "status": "open",
     "close_date": null,
     "close_reason": null
+  },
+  {
+    "symbol": "PETR3.BA",
+    "source": "reversal",
+    "open_date": "2026-12-03",
+    "entry_price_ars": 14810.0,
+    "score_at_entry": 63.0,
+    "invalidation_at_entry_ars": 13977.15,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
   }
 ]
