@@ -446,9 +446,9 @@
     "entry_price_ars": 6615.0,
     "score_at_entry": 95.0,
     "invalidation_at_entry_ars": 6451.75,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-12-04",
+    "close_reason": "stop"
   },
   {
     "symbol": "ASML.BA",
@@ -468,9 +468,9 @@
     "entry_price_ars": 3082.5,
     "score_at_entry": 63.0,
     "invalidation_at_entry_ars": 2898.36,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-12-04",
+    "close_reason": "stop"
   },
   {
     "symbol": "PETR3.BA",
