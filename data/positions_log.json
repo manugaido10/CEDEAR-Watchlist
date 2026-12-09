@@ -482,5 +482,38 @@
     "status": "open",
     "close_date": null,
     "close_reason": null
+  },
+  {
+    "symbol": "HSBC.BA",
+    "source": "reversal",
+    "open_date": "2026-12-09",
+    "entry_price_ars": 72175.0,
+    "score_at_entry": 73.0,
+    "invalidation_at_entry_ars": 69491.51,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "QCOM.BA",
+    "source": "reversal",
+    "open_date": "2026-12-09",
+    "entry_price_ars": 24530.0,
+    "score_at_entry": 73.0,
+    "invalidation_at_entry_ars": 23993.12,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "ADI.BA",
+    "source": "reversal",
+    "open_date": "2026-12-09",
+    "entry_price_ars": 39480.0,
+    "score_at_entry": 63.0,
+    "invalidation_at_entry_ars": 38713.11,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
   }
 ]
