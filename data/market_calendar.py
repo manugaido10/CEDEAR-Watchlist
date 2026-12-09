@@ -94,6 +94,50 @@ def b3_closed(d: date) -> bool:
     return d in B3_CLOSED_DATES
 
 
+# ── BYMA (Buenos Aires) ───────────────────────────────────────────────────────
+# Days with no BYMA equities session. Used to compute the last expected trading day
+# of the .BA price series (data/cache.py). Source: weekdays of 2026 with no bar and
+# no volume in the cached GGAL/BMA/PAMP/YPFD/AAPL/KO/MELI .BA series, checked against
+# the national holiday decrees (2026-12-09); the not-yet-elapsed dates (12-08, 12-25,
+# 12-31) come from the national calendar and from BYMA closing on 2025-12-31.
+# "Días no laborables con fines turísticos" (2026-03-23, 2026-07-10, 2026-12-07) are
+# NOT listed: BYMA operated on them (bars with volume in the cache).
+# A missing entry is safe (the fetch fails closed on a "stale" bar); a wrong extra
+# entry would let a stale bar through — add only dates that are confirmed.
+# 2027: NOT covered yet — extend when the decrees are published; until then dates
+# are treated as open (fail-closed) and test_calendar_not_stale fails from 2027-01-01.
+BYMA_FIRST_COVERED_YEAR = 2026
+BYMA_LAST_COVERED_YEAR = 2026
+
+BYMA_CLOSED_DATES = frozenset(
+    date.fromisoformat(s)
+    for s in (
+        "2026-01-01", "2026-02-16", "2026-02-17", "2026-03-24", "2026-04-02",
+        "2026-04-03", "2026-05-01", "2026-05-25", "2026-06-15", "2026-07-09",
+        "2026-08-17", "2026-10-12", "2026-11-23", "2026-12-08", "2026-12-25",
+        "2026-12-31",
+    )
+)
+
+_warned_byma_uncovered = False
+
+
+def byma_closed(d: date) -> bool:
+    """True when BYMA had no equities session on ``d`` (weekend or listed holiday)."""
+    global _warned_byma_uncovered
+    if d.weekday() >= 5:
+        return True
+    if not (BYMA_FIRST_COVERED_YEAR <= d.year <= BYMA_LAST_COVERED_YEAR):
+        if not _warned_byma_uncovered:
+            logger.warning(
+                "market_calendar: %s outside covered BYMA years %d-%d; treated as open — extend the list",
+                d, BYMA_FIRST_COVERED_YEAR, BYMA_LAST_COVERED_YEAR,
+            )
+            _warned_byma_uncovered = True
+        return False
+    return d in BYMA_CLOSED_DATES
+
+
 # ── Calendar by market ────────────────────────────────────────────────────────
 
 CALENDAR_NYSE = "nyse"

@@ -336,3 +336,20 @@ class TestHistoryCorrection:
             bf.plan(lines, markets, hist)
         with pytest.raises(bf.BackfillAborted, match="13 records"):
             self._plan(world, monkeypatch, {**lines, "near_misses": lines["near_misses"][1:]})
+
+
+def test_byma_calendar_known_days():
+    from data.market_calendar import byma_closed
+
+    for s in ("2026-12-08", "2026-12-25", "2026-06-15", "2026-12-05"):  # last: Saturday
+        assert byma_closed(date.fromisoformat(s)), s
+    # Tourist non-working days: BYMA operated.
+    for s in ("2026-03-23", "2026-07-10", "2026-12-07"):
+        assert not byma_closed(date.fromisoformat(s)), s
+
+
+def test_byma_calendar_not_stale():
+    from data.market_calendar import BYMA_CLOSED_DATES, BYMA_LAST_COVERED_YEAR
+
+    assert date.today().year <= BYMA_LAST_COVERED_YEAR, "extend data/market_calendar.py (BYMA)"
+    assert all(d.weekday() < 5 for d in BYMA_CLOSED_DATES)

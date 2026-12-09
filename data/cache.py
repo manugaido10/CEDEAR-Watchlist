@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from data.market_calendar import byma_closed
+
 logger = logging.getLogger(__name__)
 
 _REPO_ROOT = Path(__file__).parent.parent
@@ -22,25 +24,22 @@ _MARKET_CLOSE_GATE = dtime(17, 15)
 def _last_expected_trading_day() -> date:
     """Return the most recent trading day whose close should be in the cache.
 
-    After 17:15 ART on a weekday, today's close has propagated → require today.
-    Before that gate (or on weekends), require the most recent prior weekday.
-    Does not account for BYMA holidays — errs toward requiring a fresher bar.
+    After 17:15 ART on a BYMA session day, today's close has propagated → require
+    today. Before that gate (or on weekends/BYMA holidays), require the most recent
+    prior BYMA session. Holidays come from data.market_calendar (fixed list); a date
+    outside its covered years is treated as open — errs toward requiring a fresher bar.
     """
     now_art = datetime.now(_ART)
     today = now_art.date()
-    weekday = today.weekday()  # Mon=0 … Sun=6
 
-    # If today is a weekday and past the close gate, today's bar is required.
-    if weekday < 5 and now_art.time() >= _MARKET_CLOSE_GATE:
+    # If today is a session day and past the close gate, today's bar is required.
+    if not byma_closed(today) and now_art.time() >= _MARKET_CLOSE_GATE:
         return today
 
-    # Otherwise step back to the most recent prior weekday.
+    # Otherwise step back to the most recent prior session day.
     candidate = today - timedelta(days=1)
-    wd = candidate.weekday()
-    if wd == 5:   # Saturday → Friday
-        return candidate - timedelta(days=1)
-    if wd == 6:   # Sunday → Friday
-        return candidate - timedelta(days=2)
+    while byma_closed(candidate):
+        candidate -= timedelta(days=1)
     return candidate
 
 
@@ -80,10 +79,10 @@ class Cache:
     def prices_are_fresh(self, symbol: str) -> bool:
         """Fresh if the cached data covers up to the last expected trading day.
 
-        Uses a weekday-only heuristic: last expected trading day = most recent
-        weekday before today. Does NOT account for Argentine market holidays (BYMA).
-        When the heuristic errs, it errs toward refreshing more than needed —
-        never toward missing a new bar.
+        Last expected trading day = most recent BYMA session before today
+        (weekends and holidays from data.market_calendar are skipped). Dates
+        outside the calendar's covered years err toward refreshing more than
+        needed — never toward missing a new bar.
         """
         df = self.load_prices(symbol)
         if df is None or df.empty:

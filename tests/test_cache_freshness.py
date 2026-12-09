@@ -94,3 +94,36 @@ def test_monday_after_gate_requires_monday():
     with _mock_now(now):
         result = _last_expected_trading_day()
     assert result == date(2026, 9, 7)
+
+
+# ── BYMA holidays → skipped when stepping back ────────────────────────────────
+
+def test_morning_after_holiday_requires_last_session_before_it():
+    """Wed 09:58 ART 2026-12-09: 12-08 was a BYMA holiday → require Mon 12-07.
+
+    Regression: the scan aborted with 0/309 usable because 12-08 was required.
+    """
+    now = datetime(2026, 12, 9, 9, 58, 0, tzinfo=_ART)
+    with _mock_now(now):
+        assert _last_expected_trading_day() == date(2026, 12, 7)
+
+
+def test_tourist_non_working_day_is_a_session():
+    """12-07 (día no laborable turístico) is NOT a holiday: BYMA operated."""
+    now = datetime(2026, 12, 8, 9, 0, 0, tzinfo=_ART)  # holiday morning
+    with _mock_now(now):
+        assert _last_expected_trading_day() == date(2026, 12, 7)
+
+
+def test_holiday_after_gate_does_not_require_today():
+    """Holiday evening (20:00 ART 12-08): no session today → require 12-07."""
+    now = datetime(2026, 12, 8, 20, 0, 0, tzinfo=_ART)
+    with _mock_now(now):
+        assert _last_expected_trading_day() == date(2026, 12, 7)
+
+
+def test_consecutive_holidays_and_weekend_step_back():
+    """Mon 2026-02-18 (after Carnival Mon/Tue 02-16/17) → Fri 02-13."""
+    now = datetime(2026, 2, 18, 9, 0, 0, tzinfo=_ART)
+    with _mock_now(now):
+        assert _last_expected_trading_day() == date(2026, 2, 13)

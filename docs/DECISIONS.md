@@ -2441,3 +2441,22 @@ El ejemplo es **NEE 08-18**: un cambio de estado espurio por mezcla de bases. El
 **Archivos:** `data/dividends.py`, `tests/test_dividends.py`.
 
 **Estado:** Activa. Corrige el punto 1 de #41 y el corrimiento de `ex_div_date_raw`.
+
+
+## 53 — 2026-12-09: El día hábil esperado de las barras `.BA` salta feriados de BYMA (calendario fijo)
+
+**Contexto:** la corrida de las 09:58 ART del 2026-12-09 abortó con 0/309 tickers usables. `_last_expected_trading_day()` devolvía 12-08 (el día hábil anterior "por fines de semana"), pero el 12-08 fue feriado nacional (Inmaculada Concepción) y BYMA no operó. yfinance traía correctamente la barra del 12-07 y el fetcher la descartaba como "desactualizada" (fail-closed). La hora no influyó: la corrida estaba dentro de la ventana válida.
+
+**Decisión (cambio de lógica; ni umbral ni fuente):**
+1. `data/market_calendar.py` suma `byma_closed(d)` con lista fija de feriados BYMA (2026), mismo patrón que NYSE y B3 (#49 y relacionadas). Fuente: días hábiles de 2026 sin barra ni volumen en el caché de GGAL/BMA/PAMP/YPFD/AAPL/KO/MELI, contrastados con el calendario nacional; 12-08, 12-25 y 12-31 salen del calendario nacional y del cierre de BYMA el 2025-12-31.
+2. `_last_expected_trading_day()` retrocede saltando fines de semana **y** feriados BYMA, y tras las 17:15 ART no exige la barra de hoy si hoy es feriado. Lo usan el fetcher, `Cache.prices_are_fresh` y el warning de `data_date` en `run_reversals.py`.
+3. Los "días no laborables con fines turísticos" (2026-03-23, 07-10, 12-07) **no** se listan: BYMA operó (barras con volumen en el caché).
+4. Fuera de los años cubiertos, la fecha se trata como abierta (comportamiento anterior, fail-closed) y se loguea una vez. Una entrada que falta es segura (la corrida aborta de forma visible); una sobrante dejaría pasar una barra vieja, por eso solo se listan fechas confirmadas.
+
+**Alternativas descartadas:** `exchange_calendars` (dependencia pesada para ~15 fechas al año; mismo criterio que #49); inferir feriados del propio caché (circular: una corrida fallida deja un hueco que parecería feriado, p. ej. 11-09 y 11-10); bajar el piso de frescura o saltear el chequeo con `--force` (debilita el fail-closed de #35).
+
+**Límites conocidos:** 2027 no está cubierto; `test_byma_calendar_not_stale` falla desde 2027-01-01 hasta extender la lista con los decretos. Los feriados de NYSE/B3 no entran en este cálculo: las barras `.BA` dependen solo de BYMA.
+
+**Archivos:** `data/market_calendar.py`, `data/cache.py`, `tests/test_cache_freshness.py`, `tests/test_volume_sessions.py`.
+
+**Estado:** Activa.
