@@ -35,13 +35,10 @@ ADV_MIN_ARS = 15_000_000
 
 # ── ADV — average daily traded value in ARS ──────────────────────────────────
 
-def compute_adv_ars(
-    df: Optional[pd.DataFrame],
-    *,
-    as_of=None,
-    window: int = TRAILING_TRADING_DAYS,
-) -> Optional[float]:
-    """Return avg(close × volume) over the trailing ``window`` bars, or None.
+def _daily_traded_ars(
+    df: Optional[pd.DataFrame], as_of, window: int,
+) -> Optional[pd.Series]:
+    """close × volume over the trailing ``window`` bars, or None.
 
     Requirements:
       - ``df`` non-empty with lowercase ``close`` and ``volume`` columns.
@@ -50,8 +47,8 @@ def compute_adv_ars(
         the frame (the scanner path — bundle already trimmed to the scan
         cutoff via freshness rules).
 
-    Returns None on any missing precondition — this function is used inside
-    fail-open gates, so silence-then-skip is the correct failure mode.
+    Returns None on any missing precondition — callers are fail-open gates or
+    record-only fields, so silence-then-skip is the correct failure mode.
     """
     if df is None or df.empty:
         return None
@@ -79,7 +76,38 @@ def compute_adv_ars(
     daily_traded_ars = (close * volume).dropna()
     if daily_traded_ars.empty:
         return None
-    return float(daily_traded_ars.mean())
+    return daily_traded_ars
+
+
+def compute_adv_ars(
+    df: Optional[pd.DataFrame],
+    *,
+    as_of=None,
+    window: int = TRAILING_TRADING_DAYS,
+) -> Optional[float]:
+    """Return avg(close × volume) over the trailing ``window`` bars, or None.
+
+    This is the gate's definition (mean). It is sensitive to isolated block
+    trades: see ``compute_adv_median_ars`` (record-only, DECISIONS #54).
+    """
+    traded = _daily_traded_ars(df, as_of, window)
+    return None if traded is None else float(traded.mean())
+
+
+def compute_adv_median_ars(
+    df: Optional[pd.DataFrame],
+    *,
+    as_of=None,
+    window: int = TRAILING_TRADING_DAYS,
+) -> Optional[float]:
+    """Return median(close × volume) over the trailing ``window`` bars, or None.
+
+    Recorded only (DECISIONS #54) — never read by the ADV gate, the score or the
+    ranking. Unlike the mean, it is not dominated by one or two block trades, so
+    it shows what a typical session can absorb.
+    """
+    traded = _daily_traded_ars(df, as_of, window)
+    return None if traded is None else float(traded.median())
 
 
 # ── Gate ─────────────────────────────────────────────────────────────────────

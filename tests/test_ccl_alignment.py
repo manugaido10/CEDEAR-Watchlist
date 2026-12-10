@@ -368,7 +368,10 @@ def test_repo_regime_table_matches_findings():
     assert ca.shift_for(pd.Timestamp("2018-06-01"), segs) == 1
     assert ca.shift_for(pd.Timestamp("2026-09-07"), segs) == 0
     assert ca.shift_for(pd.Timestamp("2026-09-08"), segs) == 1
-    assert ca.shift_for(pd.Timestamp("2026-11-26"), segs) == 1
+    assert ca.shift_for(pd.Timestamp("2026-09-25"), segs) == 1
+    # DECISIONS #54: from ~10-01 the source dates each value with its own session again.
+    assert ca.shift_for(pd.Timestamp("2026-10-01"), segs) == 0
+    assert ca.shift_for(pd.Timestamp("2026-11-26"), segs) == 0
 
 
 # ── Session calendar ─────────────────────────────────────────────────────────

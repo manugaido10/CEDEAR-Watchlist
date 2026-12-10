@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import patch
 
 import pandas as pd
@@ -164,7 +164,15 @@ def test_assess_outcomes_persists_fields_only_for_resolved(tracking_paths):
             "2026-11-09", [990.0, 995.0, 940.0, 1000.0], [992.0, 1000.0, 1010.0, 1060.0],
         )
 
-    with patch.object(ot, "_fetch_price_history", side_effect=fake):
+    class _Frozen(datetime):
+        """assess_outcomes() reads datetime.today(); pin it inside the fixture's window."""
+
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 20)
+
+    with patch.object(ot, "_fetch_price_history", side_effect=fake), \
+            patch.object(ot, "datetime", _Frozen):
         ot.assess_outcomes()
     outcomes = ot._load_outcomes()
     assert set(outcomes) == {("2026-11-11", "TEST.BA")}  # pending is not persisted

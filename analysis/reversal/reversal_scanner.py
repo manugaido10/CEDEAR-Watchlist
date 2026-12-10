@@ -25,7 +25,7 @@ from analysis.reversal.volume_sessions import (
     vol_clean_calendar,
     volume_ratio_clean,
 )
-from analysis.reversal.liquidity import check_liquidity, compute_adv_ars
+from analysis.reversal.liquidity import check_liquidity, compute_adv_ars, compute_adv_median_ars
 from analysis.reversal.instrumentation import (
     PriceInstrumentation,
     compute_price_instrumentation,
@@ -79,6 +79,7 @@ class ReversalOpportunity:
     is_scale_in: bool = False
     existing_position: Optional[object] = None  # data.positions_log.Position when set
     adv_ars: Optional[float] = None             # avg daily traded ARS (logged to signals.jsonl)
+    adv_median_ars: Optional[float] = None      # median daily traded ARS; recorded only (Decision #54)
     # Fase B1 instrumentation — recorded only, never read by gates/score/ranking.
     instrumentation: PriceInstrumentation = field(default_factory=PriceInstrumentation)
     earnings_status: Optional[str] = None       # EarningsCheckStatus value; None if not a CEDEAR
@@ -116,6 +117,7 @@ class _BundleMetrics:
     # P2: 5d/20d over valid sessions. Recorded only; the gate still uses vol_ratio.
     vol_ratio_clean: Optional[float] = None
     vol_clean_calendar: Optional[str] = None    # holiday calendar behind it (Decision #47)
+    adv_median_ars: Optional[float] = None      # recorded only (Decision #54)
 
 
 # ── RSI ────────────────────────────────────────────────────────────────────────
@@ -573,6 +575,7 @@ def _compute_metrics(
         except Exception as exc:
             logger.warning("%s: vol_ratio_clean failed — %s; recorded as null", symbol, exc)
     adv_ars = compute_adv_ars(df) if "volume" in df.columns else None
+    adv_median_ars = compute_adv_median_ars(df) if "volume" in df.columns else None
     support_result = _find_nearest_support(close)
 
     catalysts: List[str] = []
@@ -621,6 +624,7 @@ def _compute_metrics(
         instrumentation=instrumentation,
         vol_ratio_clean=vol_ratio_clean,
         vol_clean_calendar=clean_calendar,
+        adv_median_ars=adv_median_ars,
     )
 
 
@@ -724,6 +728,7 @@ def _evaluate_bundle(
         invalidation_level_ars=round(invalidation, 2),
         invalidation_rationale=rationale,
         adv_ars=round(m.adv_ars, 0) if m.adv_ars is not None else None,
+        adv_median_ars=round(m.adv_median_ars, 0) if m.adv_median_ars is not None else None,
         instrumentation=m.instrumentation,
     )
 

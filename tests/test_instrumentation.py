@@ -265,6 +265,20 @@ class TestRecordSchema:
         assert rec["earnings_status"] == "verified_clear" and rec["days_to_earnings"] == 19
         assert rec["earnings_calendar_stale"] is False
 
+    def test_adv_median_is_recorded_only_when_present(self, tracking_paths):
+        """DECISIONS #54: adv_median_ars_at_scan is a plain record field."""
+        with_median = _Opp()
+        with_median.adv_ars = 47_878_006.0
+        with_median.adv_median_ars = 3_689_588.4
+        sr.record_signals([with_median], "2026-11-20", data_date="2026-11-19")
+        rec = sr.load_signals()[0]
+        assert rec["adv_ars_at_scan"] == 47_878_006
+        assert rec["adv_median_ars_at_scan"] == 3_689_588
+
+    def test_legacy_opp_has_no_adv_median_key(self, tracking_paths):
+        sr.record_signals([_Opp()], "2026-11-20")
+        assert "adv_median_ars_at_scan" not in sr.load_signals()[0]
+
     def test_legacy_opp_gets_null_fields_and_strict_json(self, tracking_paths):
         sr.record_signals([_Opp()], "2026-11-20")
         raw = sr.SIGNALS_PATH.read_text(encoding="utf-8")

@@ -3,6 +3,7 @@
   "segments": [
     {"from": "2013-01-02", "shift": 1, "evidence": "correlación con CCL implícito local/ADR: gana k=1 todos los años 2015-2019 (2018: 0.82, 2019: 0.88)"},
     {"from": "2020-04-01", "shift": 0, "evidence": "cambio entre fines de mar-2020 y abr-2020 (fecha aproximada); k=0 gana 2022-2025 (2025: 0.89)"},
-    {"from": "2026-09-08", "shift": 1, "evidence": "la fuente no actualizó el 2026-09-08 (repitió 1582.60); el registro del 09-09 (1591.30) coincide con el implícito de la sesión del 09-08 (1591.0)"}
+    {"from": "2026-09-08", "shift": 1, "evidence": "la fuente no actualizó el 2026-09-08 (repitió 1582.60); el registro del 09-09 (1591.30) coincide con el implícito de la sesión del 09-08 (1591.0)"},
+    {"from": "2026-10-01", "shift": 0, "evidence": "entre las corridas del 12-09 y del 12-10 la fuente re-fechó su historia reciente: la serie del 12-10 coloca en D el valor que el 12-09 colocaba en D+1. Con la serie del 12-10: 10-01→10-21 corr k=0 0.70 vs k=1 -0.10; 10-22→12-09 corr k=0 0.86 vs k=1 0.18; 09-09→09-25 sigue siendo k=1. Fecha de corte estimada (meseta 09-30…10-02 en el escaneo de punto de quiebre; DECISIONS #54)"}
   ]
 }

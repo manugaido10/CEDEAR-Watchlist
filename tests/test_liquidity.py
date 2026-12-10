@@ -21,6 +21,7 @@ from analysis.reversal.liquidity import (
     TRAILING_TRADING_DAYS,
     check_liquidity,
     compute_adv_ars,
+    compute_adv_median_ars,
     liquidity_ratio_pct,
 )
 from analysis.reversal.reversal_scanner import _BundleMetrics, scan_reversals
@@ -64,6 +65,35 @@ class TestComputeAdvArs:
         # as_of = 15th bar → mean of 100 × 10 = 1000 over the trailing 15 bars.
         adv = compute_adv_ars(df, as_of=dates[14])
         assert adv == pytest.approx(1000.0)
+
+
+class TestComputeAdvMedianArs:
+    """DECISIONS #54: record-only median, robust to isolated block trades."""
+
+    def test_none_or_missing_volume(self):
+        assert compute_adv_median_ars(None) is None
+        df = pd.DataFrame(
+            {"close": [1.0]}, index=pd.date_range("2026-01-01", periods=1, freq="B")
+        )
+        assert compute_adv_median_ars(df) is None
+
+    def test_block_trade_moves_mean_not_median(self):
+        # 20 bars, close=100: 18 sessions of 10 shares, 2 blocks of 5_000 shares.
+        vol = [10.0] * 18 + [5_000.0, 5_000.0]
+        df = pd.DataFrame(
+            {"close": [100.0] * 20, "volume": vol},
+            index=pd.date_range("2026-01-01", periods=20, freq="B"),
+        )
+        assert compute_adv_median_ars(df) == pytest.approx(1_000.0)
+        assert compute_adv_ars(df) > 50_000.0
+
+    def test_same_window_as_mean(self):
+        df = pd.DataFrame(
+            {"close": [100.0] * 40, "volume": [10.0] * 20 + [30.0] * 20},
+            index=pd.date_range("2026-01-01", periods=40, freq="B"),
+        )
+        assert compute_adv_median_ars(df) == pytest.approx(3_000.0)
+        assert compute_adv_median_ars(df, as_of=df.index[14]) == pytest.approx(1_000.0)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

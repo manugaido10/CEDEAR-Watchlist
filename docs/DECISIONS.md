@@ -2460,3 +2460,30 @@ El ejemplo es **NEE 08-18**: un cambio de estado espurio por mezcla de bases. El
 **Archivos:** `data/market_calendar.py`, `data/cache.py`, `tests/test_cache_freshness.py`, `tests/test_volume_sessions.py`.
 
 **Estado:** Activa.
+
+## 54 — 2026-12-10: Tabla de regímenes del CCL (la fuente re-fechó su historia) y ADV por mediana registrado (solo medición)
+
+**Contexto:** la corrida del 2026-12-10 reportó `regime_change` del CCL (k=0 con corr 0.859 y k=1 con 0.185) cuando la del 12-09 había confirmado k=1 (corr 0.859) sobre la misma ventana móvil. Los mismos números, espejados, indican que no cambió el mercado sino la serie: la historia de argentinadatos que se descarga cada día coloca ahora en la fecha D el valor que el 12-09 colocaba en D+1 (p. ej. 1795.25 figuraba el 11-25 y hoy figura el 11-24; 1747.95 figuraba el 12-09 y hoy figura del 12-04 al 12-08). El corrimiento alcanza al menos desde ~10-01.
+Con la serie del 12-10: ventana 10-01→10-21 corr k=0 0.70 vs k=1 −0.10; 10-22→12-09 0.86 vs 0.18; 09-09→09-25 sigue en k=1 (retornos sesión a sesión coinciden con k=1). Escaneo de punto de quiebre: meseta 09-30…10-02. Con la tabla vieja, `scripts/backtest_ccl_alignment.py` marcaba 32 decisiones erradas desde el 10-20 y un desvío UGP alineado de 1.16 pp contra 0.58 pp crudo.
+En paralelo, al revisar HSBC.BA (señal suprimida del 12-10): su ADV de 20 sesiones es 47.9 M ARS (pasa el piso de 15 M, #28) pero la **mediana** diaria operada es 3.7 M ARS y 17 de 20 sesiones quedan bajo el piso. Dos bloques (8 256 acciones el 11-05 y 11 624 el 11-25) concentran el 92 % del volumen de la ventana. El mismo efecto distorsiona `vol_ratio`: HSBC 0.043 con la media; 0.43 con la razón de medianas.
+
+**Decisión:**
+1. **Tabla de regímenes** (`data/sources/ccl_shift_regimes.json`, dato versionado que #43 asigna a una persona tras el backtest): se suma el tramo `2026-10-01 → shift 0`. El tramo 2026-09-08 → k=1 queda para 09-08…09-30. La fecha de corte es una **estimación** (±2 sesiones). Si la fuente vuelve a cambiar, el detector lo marca otra vez como `regime_change` (comportamiento de #43, sin tocar código).
+   Resultado del backtest tras el cambio: decisiones erradas desde 2020-05 = 0 (eran 32).
+2. **`adv_median_ars_at_scan`** en `signals.jsonl` (mediana de `close × volume` en las mismas 20 barras que `adv_ars`), **solo registrado**: ningún gate, score ni ranking lo lee. Mismo patrón que `vol_ratio_clean` (#42). `compute_adv_median_ars` en `analysis/reversal/liquidity.py`; `compute_adv_ars` no cambia de valor.
+3. **No se cambia ningún gate, umbral ni score.** El piso de ADV (15 M, #28) y `vol_ratio` siguen midiendo con la media. Reemplazarlos por mediana cambia quién pasa el filtro: es calibración y espera el piso de 40 señales resolvables deduplicadas (hoy 36).
+
+**Alternativas descartadas:**
+- Reemplazar la media por la mediana en el gate de ADV ahora: es un cambio de umbral efectivo sin muestra (ver punto 3).
+- Quitar el tramo k=1 de septiembre y dejar k=0 desde 2026-09-08: la serie de referencia (4 pares) coincide con k=1 entre 09-09 y 09-25; UGP no discrimina (σ 0.577–0.65 pp para cualquier fecha de corte).
+- Dejar la tabla como estaba y confiar en el tramo provisorio: cubre solo las últimas 30 sesiones y deja 10-01→10-21 con el corrimiento equivocado.
+- Reescribir los campos `*_ccl_*` y `_usd_implied` ya registrados en `signals.jsonl`: sigue la regla de #43 (no se recalculan; pregunta abierta 3).
+
+**Límites conocidos:**
+- El criterio de aceptación UGP ≤ 0.5 pp de #43 **no se cumple** (0.62 pp con la tabla nueva; 0.58 pp con k=0 en todo el período): la serie UGP.BA/UGP es demasiado ruidosa para discriminar y el umbral se calibró cuando una sola convención era visible. El backtest sale con código 2 por ese criterio, no por decisiones erradas. Queda como pregunta abierta: recalibrar o reemplazar ese criterio.
+- Las señales del 11-27 al 12-09 conservan `fx_context` calculado con la serie vieja (k=1); se cruzan con `regime_snapshots.jsonl` por `scan_date`.
+- `ex_div`, ATR, RSI y stops no dependen del CCL; no cambian.
+
+**Archivos:** `data/sources/ccl_shift_regimes.json`, `analysis/reversal/liquidity.py`, `analysis/reversal/reversal_scanner.py`, `analysis/reversal/signal_registry.py`, `tests/test_ccl_alignment.py`, `tests/test_liquidity.py`, `tests/test_entry_bar.py` (el test dependía de `datetime.today()`: se fija la fecha, sin cambio de producción).
+
+**Estado:** Activa.

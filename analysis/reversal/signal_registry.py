@@ -136,6 +136,9 @@ def record_signals(
         adv_ars = getattr(opp, "adv_ars", None)
         if adv_ars is not None:
             record["adv_ars_at_scan"] = int(round(adv_ars))
+        adv_median_ars = getattr(opp, "adv_median_ars", None)
+        if adv_median_ars is not None:
+            record["adv_median_ars_at_scan"] = int(round(adv_median_ars))
         suppression_reason = getattr(opp, "suppression_reason", None)
         if suppression_reason is not None:
             record["suppression_reason"] = suppression_reason
