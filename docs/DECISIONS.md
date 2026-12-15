@@ -2531,3 +2531,31 @@ Hallazgo previo, **sin tocar en este cambio:** `_fundamentals_ok` importa `score
 **Archivos:** `analysis/reversal/fundamental_dossier.py` (nuevo), `analysis/reversal/dossier_thresholds.py` (nuevo), `analysis/reversal/suppression.py`, `analysis/reversal/reversal_scanner.py`, `analysis/reversal/signal_registry.py`, `analysis/reversal/near_miss_tracker.py`, `output/reversal_report.py`, `analysis/query.py`, `tests/conftest.py`, `tests/test_fundamental_dossier.py` (nuevo).
 
 **Estado:** Activa (fase 1). Fase 2 (web search con grounding) y calibración pendientes.
+
+## 57 — 2026-12-15: Gate de bundles STALE en el scanner de reversiones — precios de caché con última barra vieja no se evalúan
+
+**Contexto:** la corrida oficial del 2026-12-15 (09:38 ART) publicó ADI.BA como suma con entrada 39.780, que es el cierre del 2026-12-09; el cierre real del 12-14 era 38.560, por debajo de la invalidación publicada (38.748). El mismo problema afectó al near-miss AIG.BA (entrada 27.440 vs 26.100 reales). Causa: yfinance falló esa mañana (`'NoneType' object is not subscriptable`, 3 reintentos por ticker), y `_fetch_prices_with_fallback` cayó a la caché con `FetchStatus.STALE`. El fail-closed de #30 solo valida los datos que yfinance devuelve con éxito; el fallback de red quedó "como antes". El scanner descarta únicamente `MISSING` y `ERROR`, así que evaluó los `STALE` como si estuvieran al día. `data_date` y el health gate cuentan solo OK/PARTIAL, por lo que tampoco lo detectaron (284 de 311 usables = 91 %, sobre el mínimo de 80 %). Hubo 27 bundles `STALE` esa mañana.
+El mismo hueco existía para los tickers en `yfinance_exclusions`: se sirven de caché por diseño con estado `STALE`. Hoy ORAN.BA (última barra 2026-11-19) y ROKU.BA (2026-11-05) se evaluaban con datos de semanas. Ninguno llegó nunca a `signals.jsonl` ni a `near_misses.jsonl`.
+Alcance medido sobre el corpus con `data_date` (25 señales y 123 near-misses): ningún otro registro con precio viejo (solo diferencias de 0,07 %–0,5 % en BMNR y GLNG, sin coincidencia con barras anteriores, compatibles con #50). Las filas anteriores a #35 no tienen `data_date` y no se pudieron comprobar así.
+
+**Decisión:**
+1. **`run_integrity.stale_bundles_behind(bundles, reference_day)`** (función pura): devuelve `(símbolo, última barra)` de los bundles `STALE` con precios cuya última barra es anterior al día de referencia.
+2. **`scan_reversals` los excluye antes de evaluar nada.** Se quitan de la lista de bundles, así que no producen señales ni near-misses y tampoco entran al snapshot de régimen, a los días fantasma ni al dossier (#56). Se loguea un `WARNING` con símbolo y última barra (hasta 10 nombres).
+3. **Día de referencia:** `data_date` de la corrida; si no se pasó, la moda de la última barra de los bundles OK/PARTIAL (`compute_data_date`). **Fail-open:** sin referencia (no hay ningún bundle fresco ni `data_date`) no se omite nada; ese caso ya lo frena el health gate en `run_reversals.py`.
+4. **Solo `STALE`.** Los OK/PARTIAL vienen de un fetch en vivo ya validado contra el último día hábil esperado en `data/fetcher.py` (#30) o de una caché fresca; juzgarlos acá duplicaría esa regla.
+5. **Sin campos nuevos en los registros ni cambios al health gate.** Un bundle omitido simplemente no genera filas.
+
+**Alternativas descartadas:**
+- *Usar `_last_expected_trading_day()` como referencia:* depende de la hora y del calendario de feriados y complica los tests; `data_date` es la referencia de la propia corrida y ya se avisa cuando difiere del día esperado (#35).
+- *Contar `STALE` fuera del health gate o abortar la corrida:* el gate mide cobertura del universo, y con 27 de 311 la corrida de la mañana seguía siendo útil para el resto.
+- *Guardar `last_bar_date` en cada fila:* útil para auditar, pero cambia el esquema del corpus; se puede sumar después si hace falta.
+- *Limpiar el corpus histórico:* no se encontró ningún registro afectado.
+
+**Límites conocidos:**
+- Un ticker válido cuyo fetch falla por red queda fuera de esa corrida (pierde la señal, que es lo buscado: fail-closed).
+- Los 55 bundles `PARTIAL` de esa mañana (historial truncado) no se tratan acá; no se midió su efecto, y las 4 señales restantes salieron idénticas en la corrida limpia.
+- La verificación en vivo se hizo en dry-run con los dos `STALE` de hoy (ORAN.BA y ROKU.BA omitidos, 4 señales intactas); el caso "fallo de red" se cubre con tests, no se reprodujo en vivo.
+
+**Archivos:** `analysis/reversal/run_integrity.py`, `analysis/reversal/reversal_scanner.py`, `tests/test_stale_bundle_gate.py` (nuevo).
+
+**Estado:** Activa.
