@@ -2509,7 +2509,7 @@ Hallazgo previo, **sin tocar en este cambio:** `_fundamentals_ok` importa `score
    Un veto reusa la ruta del gate de ex-dividendo (#41): `_apply_fundamental_gate` pone `tradeable=False` y `suppression_reason` solo si la oportunidad seguía operable (nunca pisa un motivo previo), la señal se graba como `suppressed` y conserva su outcome contrafactual (#45). Eso permite medir después si el veto habría evitado pérdidas.
 4. **Registro.** Una clave anidada `fundamental_dossier` (`version`, `verdict`, `ratings`, `red_flags`, `metrics`) en `signals.jsonl`, siempre presente: `null` significa "no corrió", distinto de `no_verificado`. En `near_misses.jsonl` la clave aparece solo cuando corrió; los near-misses **nunca vetan**, existen para crecer la muestra de calibración. Documentada en `analysis/query.py`.
 5. **Fail-open en todo.** Sin dato, timeout o excepción: la dimensión queda `unknown`, nunca hay bandera ni veto, y el fallo nunca bloquea el registro de la señal. Las descargas corren en paralelo bajo un tope de 90 s por lote; lo que no llegó se califica con los datos locales. Caché diaria reusando el almacén de news (`dossier_v1_<símbolo>`).
-6. **Reporte.** Bloque "Dossier fundamental" por oportunidad: veredicto y un ícono por dimensión; el detalle solo de lo negativo y las banderas duras.
+6. **Reporte.** Bloque "Dossier fundamental" por oportunidad: veredicto y un ícono por dimensión; el detalle solo de lo negativo y las banderas duras. También corre en `--dry-run` (junto con las revisiones de analistas que necesita): solo calcula y muestra, no escribe nada, y permite previsualizar veredicto y veto. El news check sigue sin correr en dry-run.
 7. **Umbrales** en `analysis/reversal/dossier_thresholds.py`, todos **calibración pendiente**; no se documentan acá.
 
 **Alternativas descartadas:**
@@ -2523,6 +2523,7 @@ Hallazgo previo, **sin tocar en este cambio:** `_fundamentals_ok` importa `score
 - `market_reaction` y RF1 dependen de `lxml`, ya declarado en `requirements.txt`. En un entorno sin él, la reacción queda `unknown` (con un `INFO` en el log) y RF1 no puede dispararse; RF2 y el resto funcionan igual. Verificado en vivo con y sin `lxml`.
 - La reacción queda `unknown` también cuando el reporte es muy reciente y aún no hay cierre de la sesión que lo absorbió (ej. un reporte after-close de la noche anterior).
 - No hay sorpresa de ingresos: yfinance solo da sorpresa de EPS.
+- **El veredicto no ve guidance.** El 2026-12-15 ROST y WFC salieron `solido` mientras el news check de la corrida oficial marcaba un recorte de guidance en ROST y una guía de menor crecimiento de préstamos en WFC. Un veredicto SÓLIDO no equivale a "sin advertencias": se leen juntos hasta la fase 2.
 - El veredicto no está validado: puede no predecir el movimiento de precio en una operación de ~6,5 días. Se mide antes de usarlo.
 - Subyacentes en `yfinance_exclusions` y acciones argentinas no tienen dossier (`null`).
 - Las descargas rezagadas pasado el tope de 90 s siguen corriendo en segundo plano hasta su propio timeout de red.
