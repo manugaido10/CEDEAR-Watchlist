@@ -2559,3 +2559,36 @@ Alcance medido sobre el corpus con `data_date` (25 señales y 123 near-misses): 
 **Archivos:** `analysis/reversal/run_integrity.py`, `analysis/reversal/reversal_scanner.py`, `tests/test_stale_bundle_gate.py` (nuevo).
 
 **Estado:** Activa.
+
+## 58 — 2026-12-15: Dossier fundamental, fase 2 — capa cualitativa por web search (guidance, narrativa de la reacción, riesgo legal/regulatorio), con grounding verificable
+
+**Contexto:** la fase 1 (#56) califica números y no ve guidance, el porqué de la reacción del precio ni litigios. El 2026-12-15 ROST y WFC salieron `solido` mientras el news check marcaba un recorte de guidance. El news check (#24, #39) tampoco sirve de base: de sus 22 registros, 19 salieron WARN (86 %; 17 de categoría analyst, 11 guidance) y 3 de esos 19 sin ninguna cita, así que "encontró algo" casi no discrimina. La condición de #39 para aplicar la regla de grounding (n ≥ 20 señales con news check registrado) quedó cumplida (22).
+
+**Decisión:**
+1. **Módulo nuevo `analysis/reversal/qualitative_dossier.py`.** Una llamada por candidato publicado, con web search, que responde exactamente tres líneas: `GUIDANCE` (raised / maintained / cut / none_found), `REACTION` (positive / negative / mixed / none_found: por qué se movió el precio tras el último reporte) y `LEGAL_REG` (material / none_found). El prompt pide **severidad, no presencia**: cut / negative / material solo si el ítem es material para ingresos, ganancias o caja; lo menor es maintained / none_found, y `none_found` es la respuesta por defecto. Cada una se califica positive / neutral / negative / unknown y **se suma como tres dimensiones** al dossier de la fase 1; el veredicto se recalcula con la misma regla de conteo.
+2. **Grounding verificable.** Un hallazgo distinto de `none_found` solo cuenta si cumple una de dos: (a) hay una cita de web search adjunta al texto que lo enuncia, o (b) la URL que el modelo nombra para ese hallazgo figura entre las páginas que su propia búsqueda devolvió (coincidencia normalizada o prefijo; un dominio pelado nunca alcanza, la URL debe llevar ruta). Si no, queda `unknown` con la razón en `note`. También queda `unknown`: sin fuente, etiqueta no reconocida, fecha futura, hallazgo de más de 120 días, o una etiqueta que su propio detalle contradice ("I found no coverage…", caso WFC).
+   La regla (b) existe porque la API **adjunta citas solo en algunas respuestas**: el mismo prompt de ORCL devolvió fragmentos citados en una corrida y un único bloque sin citas en la siguiente (con y sin `fallbacks`). En la primera prueba en vivo, exigir solo cita dejó los 12 hallazgos de los 4 tickers en `unknown`; con la URL verificada quedaron grounded los que correspondían.
+3. **Nunca veta.** Los hallazgos cualitativos refrescan el veredicto, pero las banderas duras siguen siendo las de #56 (solo estructuradas). Un `LEGAL_REG: material` no puede crear una bandera ni suprimir una señal.
+4. **Modelo y búsqueda.** `claude-sonnet-5-5` (una sola constante, `QUAL_MODEL`), `web_search_20250305`, `max_uses=5`, esfuerzo `low`, con `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) y reintento sin él si la API lo rechaza. Se reanuda `pause_turn` hasta 3 veces. La variante con filtrado dinámico (`web_search_20260209`) tardó más de 5 minutos con el mismo prompt; la básica con esfuerzo bajo tarda 5–8 s y devolvió contenido correcto (ORCL: guidance de EPS subido, FCF −24.4B, RPO a la baja, demanda de bonistas).
+   Costo medido: ~23 k tokens de entrada y ~0,6 k de salida por ticker, 2 búsquedas: del orden de USD 0,07; con 4–5 candidatos por día, USD 0,3–0,4 diarios.
+5. **Dónde corre.** Igual que el news check: solo en corridas oficiales (`record=True`) y con caché; **no en dry-run** (es pago) **ni en near-misses** (24 por día). Caché de 1 día por ticker; las respuestas inutilizables nunca se cachean (#14). Las llamadas van en paralelo con un tope de 150 s. Todo falla abierto: error de API, rechazo, respuesta truncada o sin formato dejan las tres dimensiones en `unknown` y el dossier de la fase 1 intacto.
+6. **Registro.** Dentro de `fundamental_dossier` en `signals.jsonl`: las tres calificaciones en `ratings` y un bloque `qualitative` (`model`, `prompt_version`, `error`, y por hallazgo: etiqueta, calificación, detalle, fuente, URL, citas, método de grounding y nota). Sin la clave `qualitative` = la capa no corrió. `NEWS`-style: `prompt_version = "2026-12-q2"`; cualquier cambio al prompt o al parseo la sube.
+7. **Reporte.** El bloque del dossier suma tres íconos (guidance, narrativa, legal/reg) y el detalle de lo negativo.
+
+**Alternativas descartadas:**
+- *Derivar las dimensiones del news check existente:* sin llamada extra, pero es un detector de WARN (86 % de positivos), no califica severidad, no ve noticias positivas ni la narrativa de la reacción, y no corre en near-misses.
+- *Exigir cita adjunta como única prueba:* la API no la garantiza (ver 2).
+- *`web_search_20260209` (filtrado dinámico):* más de 5 minutos por ticker.
+- *Salida estructurada (`output_config.format`):* incompatible con las citas de web search (ya anotado en #39); se parsea una línea por campo.
+- *Que un hallazgo legal "material" o un guidance recortado vete:* sin evidencia de calibración (corpus chico); se mide primero.
+
+**Límites conocidos:**
+- Sigue sin tocar el news check: su regla de grounding y la migración de modelo que #39 dejó pendientes **no se aplicaron ahí**; solo se aplicó la regla al dossier.
+- El juicio de "material" lo hace el modelo y varía: FDX salió `legal_regulatory = material` por reembolsos de aranceles y demandas colectivas sin fallo. Con litigio permanente en empresas grandes, esta dimensión puede inflar negativos; es lo primero a calibrar.
+- Las señales llevan 9 dimensiones y los near-misses 6, así que sus veredictos no son comparables entre sí; las calificaciones por dimensión sí.
+- La verificación de URL prueba que la página fue devuelta por la búsqueda, no que diga lo que el modelo afirma.
+- El camino del scanner se cubre con tests con la API simulada; la llamada real se verificó en vivo sobre las cuatro señales del 2026-12-15 con las mismas funciones, pero el primer uso end-to-end dentro de una corrida oficial será el de la próxima corrida.
+
+**Archivos:** `analysis/reversal/qualitative_dossier.py` (nuevo), `analysis/reversal/dossier_thresholds.py`, `analysis/reversal/fundamental_dossier.py`, `analysis/reversal/reversal_scanner.py`, `output/reversal_report.py`, `tests/conftest.py`, `tests/test_qualitative_dossier.py` (nuevo).
+
+**Estado:** Activa. Pendiente: calibración de las tres dimensiones contra outcomes y la regla de grounding del news check.
