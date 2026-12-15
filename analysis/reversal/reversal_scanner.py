@@ -860,6 +860,21 @@ def scan_reversals(
     opportunities: List[ReversalOpportunity] = []
     data_dt = date.fromisoformat(data_date) if data_date else None
 
+    # ── Stale-bundle gate (Decision #57) ──────────────────────────────────────
+    # Prices that came from the cache with a last bar older than the run's data_date
+    # are never evaluated: neither signals nor near-misses, nor the regime snapshot.
+    from analysis.reversal.run_integrity import compute_data_date, stale_bundles_behind
+    _stale = stale_bundles_behind(bundles, data_dt or compute_data_date(bundles))
+    if _stale:
+        _omitted = {sym for sym, _ in _stale}
+        logger.warning(
+            "scan_reversals: %d bundle(s) STALE omitidos por última barra anterior a la fecha "
+            "de datos (#57): %s",
+            len(_stale), ", ".join(f"{sym} ({bar})" for sym, bar in _stale[:10])
+            + (f" … +{len(_stale) - 10}" if len(_stale) > 10 else ""),
+        )
+        bundles = [b for b in bundles if b.metadata.symbol_ars not in _omitted]
+
     phantom_days = compute_phantom_days(bundles)
 
     for bundle in bundles:

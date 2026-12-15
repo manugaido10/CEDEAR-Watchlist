@@ -12,6 +12,8 @@ scripts/run_reversals.py before scanning, and by scan_reversals to stamp
   design and are left out of the denominator.
 - ``bundles_with_bar_on_or_after``: bundles whose last bar is dated
   on or after a given day — used to reject intraday snapshots (bar dated today ART).
+- ``stale_bundles_behind``: STALE bundles (cache fallback) whose last bar is older
+  than the reference day — the scanner omits them (Decision #57).
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
 from data.models import FetchStatus, TickerBundle
 
@@ -62,6 +64,26 @@ def bundles_with_bar_on_or_after(bundles: List[TickerBundle], day: date) -> List
         b.metadata.symbol_ars
         for b in bundles
         if b.status in _USED_STATUSES and _has_prices(b) and _last_bar_date(b) >= day
+    ]
+
+
+def stale_bundles_behind(
+    bundles: List[TickerBundle], reference_day: Optional[date],
+) -> List[Tuple[str, date]]:
+    """``(symbol, last_bar)`` of STALE bundles whose last bar predates ``reference_day``.
+
+    STALE means the prices came from the cache, either because the live fetch failed
+    (network fallback) or because the ticker is in yfinance_exclusions. Only that path
+    reaches the scanner unvalidated: a live fetch is checked against the last expected
+    trading day in data/fetcher.py (Decision #30), so OK/PARTIAL bundles are never
+    judged here. Fail-open: no reference day means nothing is flagged.
+    """
+    if reference_day is None:
+        return []
+    return [
+        (b.metadata.symbol_ars, _last_bar_date(b))
+        for b in bundles
+        if b.status == FetchStatus.STALE and _has_prices(b) and _last_bar_date(b) < reference_day
     ]
 
 
