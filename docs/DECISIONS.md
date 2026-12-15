@@ -2619,3 +2619,27 @@ Alcance medido sobre el corpus con `data_date` (25 señales y 123 near-misses): 
 **Archivos:** `analysis/reversal/qualitative_dossier.py` (nuevo), `analysis/reversal/dossier_thresholds.py`, `analysis/reversal/fundamental_dossier.py`, `analysis/reversal/reversal_scanner.py`, `output/reversal_report.py`, `tests/conftest.py`, `tests/test_qualitative_dossier.py` (nuevo).
 
 **Estado:** Activa. Pendiente: calibración de las tres dimensiones contra outcomes y la regla de grounding del news check.
+
+## 59 — 2026-12-15: Se activa el criterio "fundamentals no deteriorados" en reversión y acumulación (import roto desde el origen; el gate nunca había descartado nada)
+
+**Contexto:** `_fundamentals_ok` de `reversal_scanner.py` (criterio 6, DECISIONS #11) y de `accumulation_scanner.py` (#13) importaban `score_fundamental_quality`, que no existe (la función es `compute_fundamental_quality`). El `except Exception: return True` ocultaba el `ImportError`, así que el criterio devolvía `True` para todos los tickers: **nunca descartó una señal** en ninguno de los dos scanners. Lo anotó #56 como hallazgo previo sin decidir.
+
+**Decisión:**
+1. **Se corrige el import** en ambos scanners. Desde esta fecha el criterio descarta los tickers con `fundamental_state = deteriorating` (ingresos en caída clara y EPS o FCF claramente malos; DISEÑO_FILTRO_2 §3.2). La lógica del estado no cambia: es la misma función que ya usaba Filtro 2 y el dossier (#56).
+2. **El fallo ya no es silencioso.** Si el scoring lanza una excepción, sigue fallando abierto (no descarta) pero emite `logger.warning`. El `except` desnudo es lo que escondió el bug.
+3. **Sin cambio de umbrales ni de ranking.** Solo se activa un gate que estaba documentado y nunca operó.
+
+**Efecto medido (2026-12-15, caché de fundamentals de 305 subyacentes):** 8 quedan `deteriorating` y serían descartados: AI, COIN, IREN, KEEL, MRNA, SPCE, SUZ, TRIP. Las 4 señales de reversión de la corrida de hoy (ROST, FDX, WFC, UGP) son idénticas con y sin el fix. El scan de acumulación de hoy dio 1 oportunidad (TIMS3.BA).
+
+**Consecuencias para la calibración:**
+- **Corte de régimen.** Todas las señales y near-misses anteriores al 2026-12-15 se generaron **sin** el criterio 6. De las 121 señales de `signals.jsonl`, una es de un ticker afectado (KEEL.BA, 2026-09-16); varios near-misses lo son (TRIP, SPCE, KEEL, IREN, AI, SUZ). Al calibrar contra `outcomes_v2`, esas filas son del régimen anterior y no se pueden leer como si el gate hubiera operado.
+- **Los near-misses no cambian:** `near_miss_tracker` no consulta `fundamentals_ok`, así que la etiqueta de gates de un near-miss no refleja este criterio.
+- **Ya no hay contrafactual para los descartados.** Un ticker descartado por el criterio 6 no queda como señal `suppressed` (como pasa con el veto del dossier, #45/#56): simplemente no aparece. Si se quiere medir el costo del gate, habría que registrarlos; no se hace acá.
+
+**Alternativas descartadas:**
+- *Dejar el gate apagado y confiar en el dossier (#56):* el dossier solo veta con banderas duras y su veredicto es informativo; el criterio 6 es el único corte por tendencia de 8 trimestres que el diseño original prometía.
+- *Fallar cerrado ante un error de scoring:* un fallo de datos descartaría candidatos válidos; se mantiene fail-open, ahora con aviso.
+
+**Archivos:** `analysis/reversal/reversal_scanner.py`, `analysis/accumulation/accumulation_scanner.py`, `tests/test_reversal_fundamentals_gate.py` (nuevo; 8 tests, 4 por scanner).
+
+**Estado:** Activa.

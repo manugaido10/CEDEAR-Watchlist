@@ -143,11 +143,17 @@ def _fundamentals_ok(bundle: TickerBundle) -> bool:
         return True  # no data → skip criterion (benefit of doubt)
 
     try:
-        from analysis.filter2_deep_dive.fundamental_quality import score_fundamental_quality
-        result = score_fundamental_quality(bundle)
+        from analysis.filter2_deep_dive.fundamental_quality import compute_fundamental_quality
+        result = compute_fundamental_quality(bundle)
         return result.fundamental_state != FundamentalState.DETERIORATING
-    except Exception:
-        return True  # scoring failed → don't discard
+    except Exception as exc:
+        # Fail open, but never silently: a bare `except` once hid a wrong import
+        # name and turned this gate into a no-op.
+        logger.warning(
+            "%s: fundamentals scoring failed — %s; fundamentals gate skipped",
+            bundle.metadata.symbol_ars, exc,
+        )
+        return True
 
 
 # ── Score ─────────────────────────────────────────────────────────────────────

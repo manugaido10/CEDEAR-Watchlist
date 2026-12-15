@@ -521,13 +521,17 @@ def _fundamentals_ok(bundle: TickerBundle) -> bool:
         return True
 
     # Import here to avoid circular; FundamentalState is a string enum so compare by value
-    state_val = None
     try:
-        from analysis.filter2_deep_dive.fundamental_quality import score_fundamental_quality
-        result = score_fundamental_quality(bundle)
-        state_val = result.fundamental_state
-    except Exception:
-        return True  # if scoring fails, don't discard
+        from analysis.filter2_deep_dive.fundamental_quality import compute_fundamental_quality
+        state_val = compute_fundamental_quality(bundle).fundamental_state
+    except Exception as exc:
+        # Fail open (don't discard), but never silently: a bare `except` here hid a
+        # wrong import name and turned criterion 6 into a no-op.
+        logger.warning(
+            "%s: fundamentals scoring failed — %s; criterion 6 skipped",
+            bundle.metadata.symbol_ars, exc,
+        )
+        return True
 
     return state_val != FundamentalState.DETERIORATING
 
