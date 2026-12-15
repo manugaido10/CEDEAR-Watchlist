@@ -42,8 +42,9 @@ python scripts/run_watchlist.py --sample 3 --no-news-gate 2>&1
 **Pasa si:**
 - Los logs NO muestran errores de yfinance para tickers conocidos (los que están
   en `data/yfinance_exclusions.json` deben ser silenciados)
+  - Excepción conocida: `No income statement from yfinance for X; trying stale cache` para AEG, BHP, DEO, GFI, HMY, NGG, PSO, RIO, UL y VOD (2026-12-15). Tienen precios (`refresh_exclusions --new-only` no los marca) pero yfinance no devuelve estados financieros y no hay caché de fundamentals: quedan `unknown`. No excluirlos: `excluded_underlyings` también apaga earnings, ex-dividendo, revisiones de analistas y dossier. Un aviso nuevo fuera de esta lista sí cuenta como falla.
 - Aparece `Filter 1 complete — survivors=N` con N > 0
-- Aparece `Filter 2 complete — ranked=3`
+- Aparece `Filter 2 complete — ranked=N` con N ≤ 3 (con `--sample 3` puede ser menor si un sobreviviente queda bajo `MIN_SCORE`; el log lo dice en `tickers below MIN_SCORE`)
 - Aparece `Report saved → output/watchlist_YYYY-MM-DD.md`
 - El reporte generado tiene 3 posiciones con score, invalidación y capital
 
