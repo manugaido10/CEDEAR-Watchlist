@@ -49,6 +49,7 @@ _DEFAULT_PDF = _SOURCES / "Listado-CEDEAR.pdf"
 _DEFAULT_CVSA = _SOURCES / "Tablas_CVSA_2026-06-01.xlsx"
 _DEFAULT_STOCKS_YAML = _SOURCES / "argentine_stocks.yaml"
 _DEFAULT_OVERRIDES_YAML = _SOURCES / "yfinance_ticker_overrides.yaml"
+_DEFAULT_RATIO_OVERRIDES_YAML = _SOURCES / "cedear_ratio_overrides.yaml"
 _DEFAULT_SNAPSHOT = _REPO_ROOT / "data" / "universe_snapshot.json"
 
 # Date stamped inside the PDF header — kept in sync manually when a new PDF lands.
@@ -154,6 +155,9 @@ def main() -> None:
 
     overrides = _load_underlying_overrides(Path(args.overrides_yaml))
     _apply_underlying_overrides(cedear_records, overrides)
+
+    ratio_overrides = _load_ratio_overrides(Path(args.ratio_overrides_yaml))
+    _apply_ratio_overrides(cedear_records, ratio_overrides)
 
     logger.info("Loading Argentine stocks YAML: %s", args.stocks_yaml)
     stock_records = _load_argentine_stocks(Path(args.stocks_yaml))
@@ -539,6 +543,96 @@ def _apply_underlying_overrides(
     logger.info("Applied %d underlying overrides", sum(c in by_code for c in overrides))
 
 
+# ── Ratio overrides ───────────────────────────────────────────────────────────
+
+_RATIO_RE = re.compile(r"^(\d+):(\d+)$")
+
+
+def _parse_ratio(value: Any) -> Tuple[str, float]:
+    """Parse "N:M" into (normalized string, N/M). Raises ValueError if invalid."""
+    m = _RATIO_RE.match(str(value).strip())
+    if not m or int(m.group(1)) == 0 or int(m.group(2)) == 0:
+        raise ValueError(f"invalid ratio {value!r} (expected 'N:M' with N, M > 0)")
+    num, den = int(m.group(1)), int(m.group(2))
+    return f"{num}:{den}", float(num) / float(den)
+
+
+def _load_ratio_overrides(path: Path) -> Dict[str, Dict[str, str]]:
+    """Load cedear_ratio_overrides.yaml → {code: {"ratio": "N:M", "pdf_ratio": "N:M"}}.
+
+    Fails loudly (SystemExit) on a malformed entry: a typo here would silently
+    write a wrong ratio into the universe, so it must never be skipped.
+    """
+    try:
+        import yaml  # type: ignore[import]
+    except ImportError:
+        logger.error("pyyaml is required: pip install pyyaml")
+        sys.exit(1)
+
+    if not path.exists():
+        logger.warning("Ratio overrides YAML not found at %s; none applied", path)
+        return {}
+
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    out: Dict[str, Dict[str, str]] = {}
+    for code, entry in (raw.get("overrides") or {}).items():
+        code = str(code).strip().upper()
+        try:
+            if not isinstance(entry, dict):
+                raise ValueError("entry must be a mapping with 'ratio' and 'pdf_ratio'")
+            ratio, _ = _parse_ratio(entry.get("ratio"))
+            pdf_ratio, _ = _parse_ratio(entry.get("pdf_ratio"))
+        except ValueError as exc:
+            logger.error("Ratio override %s: %s", code, exc)
+            sys.exit(1)
+        out[code] = {"ratio": ratio, "pdf_ratio": pdf_ratio}
+    return out
+
+
+def _apply_ratio_overrides(
+    cedear_records: List[Dict[str, Any]], overrides: Dict[str, Dict[str, str]]
+) -> int:
+    """Replace the BYMA ratio in place, only while the PDF still publishes `pdf_ratio`.
+
+    Per code:
+      - not in universe          → warn (stale entry), skip.
+      - PDF ratio == override    → BYMA caught up: warn "remove override", skip.
+      - PDF ratio != pdf_ratio   → BYMA changed it to something unexpected:
+                                   warn and DO NOT apply (needs a human review).
+      - otherwise                → apply; mark ratio_source="override".
+    `raw_ratio_from_pdf` is never touched, so the PDF value stays auditable.
+    Returns the number of overrides applied.
+    """
+    by_code = {rec["symbol_ars"].removesuffix(".BA"): rec for rec in cedear_records}
+    applied = 0
+    for code, ov in overrides.items():
+        rec = by_code.get(code)
+        if rec is None:
+            logger.warning("Ratio override %s: code not in universe; stale entry?", code)
+            continue
+        current = rec["cedear_ratio_str"]
+        if current == ov["ratio"]:
+            logger.warning(
+                "Ratio override %s: PDF already publishes %s; remove the override", code, current
+            )
+            continue
+        if current != ov["pdf_ratio"]:
+            logger.warning(
+                "Ratio override %s NOT applied: PDF publishes %s, expected %s (override "
+                "assumed the old value). Review before trusting either ratio.",
+                code, current, ov["pdf_ratio"],
+            )
+            continue
+        _, per_underlying = _parse_ratio(ov["ratio"])
+        rec["cedear_ratio_str"] = ov["ratio"]
+        rec["cedears_per_underlying"] = per_underlying
+        rec["ratio_source"] = "override"
+        applied += 1
+        logger.info("Ratio override %s: %s → %s", code, current, ov["ratio"])
+    logger.info("Applied %d ratio overrides", applied)
+    return applied
+
+
 # ── Argentine stocks YAML ─────────────────────────────────────────────────────
 
 
@@ -615,6 +709,11 @@ def _parse_args() -> argparse.Namespace:
         "--overrides-yaml",
         default=str(_DEFAULT_OVERRIDES_YAML),
         help="Path to yfinance_ticker_overrides.yaml.",
+    )
+    parser.add_argument(
+        "--ratio-overrides-yaml",
+        default=str(_DEFAULT_RATIO_OVERRIDES_YAML),
+        help="Path to cedear_ratio_overrides.yaml.",
     )
     parser.add_argument(
         "--output",

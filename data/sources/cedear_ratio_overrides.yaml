@@ -1,0 +1,30 @@
+# Overrides de ratio CEDEAR aplicados por scripts/refresh_universe.py
+# DESPUÉS de parsear el PDF de BYMA (DECISIONS #55).
+#
+# Para qué: BYMA puede publicar el listado con un ratio desactualizado tras un
+# split del CEDEAR. Este archivo corrige esos casos sin editar a mano
+# universe_snapshot.json.
+#
+# Formato:
+#   <código BYMA sin .BA>:
+#     ratio: "N:M"        # ratio real del mercado (N CEDEARs : M subyacente)
+#     pdf_ratio: "N:M"    # ratio que el PDF todavía publica. El override SOLO se
+#                         # aplica mientras el PDF siga diciendo esto. Si BYMA lo
+#                         # corrige (o lo cambia a otro valor) el script avisa y
+#                         # NO aplica: así un override viejo nunca tapa una
+#                         # corrección posterior de BYMA.
+#     effective: AAAA-MM-DD   # fecha del split (informativo)
+#     evidence: texto libre   # cómo se verificó
+#
+# Cómo verificar un ratio nuevo: ratio implícito = precio subyacente USD × CCL
+# / cierre del .BA, y confirmar contra yfinance (Ticker.splits del .BA).
+# Cuando el PDF publique el ratio correcto, el script avisa "borrar override".
+overrides:
+  HWM:
+    ratio: "52:1"
+    pdf_ratio: "1:1"
+    effective: 2026-10-21
+    evidence: >-
+      yfinance HWM.BA.splits registra 52.0 el 2026-10-21. Ratio implícito
+      (HWM USD x CCL / cierre HWM.BA) = 51.8 al 2026-12-09 (47.7 a 52.1 en 6
+      fechas posteriores al split). El PDF de BYMA del 2026-11-12 sigue en 1:1.

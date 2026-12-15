@@ -1577,10 +1577,11 @@
       "name": "Howmet Aerospace Inc.",
       "asset_type": "cedear",
       "symbol_underlying": "HWM",
-      "cedear_ratio_str": "1:1",
-      "cedears_per_underlying": 1.0,
+      "cedear_ratio_str": "52:1",
+      "cedears_per_underlying": 52.0,
       "isin": null,
-      "market": "NYSE"
+      "market": "NYSE",
+      "ratio_source": "override"
     },
     {
       "symbol_ars": "IBKR.BA",
