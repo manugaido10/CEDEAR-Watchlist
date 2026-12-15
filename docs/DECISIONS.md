@@ -2487,3 +2487,46 @@ En paralelo, al revisar HSBC.BA (señal suprimida del 12-10): su ADV de 20 sesio
 **Archivos:** `data/sources/ccl_shift_regimes.json`, `analysis/reversal/liquidity.py`, `analysis/reversal/reversal_scanner.py`, `analysis/reversal/signal_registry.py`, `tests/test_ccl_alignment.py`, `tests/test_liquidity.py`, `tests/test_entry_bar.py` (el test dependía de `datetime.today()`: se fija la fecha, sin cambio de producción).
 
 **Estado:** Activa.
+
+## 56 — 2026-12-15: Dossier fundamental de los candidatos de reversión — fase 1 (datos estructurados), veredicto informativo y veto solo por banderas duras
+
+**Contexto:** el único chequeo fundamental del scanner (criterio 6, `_fundamentals_ok`) mira la tendencia de 8 trimestres de ingresos, EPS y FCF. No ve sorpresa de EPS vs consenso, reacción del precio al reporte, caja y apalancamiento, ni revisiones de estimados. El news check (#24, #39) cubre guidance y litigios con un solo prompt y nunca veta. Un caso como ORCL (beat de ingresos y ganancias, FCF negativo por capex, deuda alta, reacción tibia) no se podía distinguir de una empresa sana. El pedido fue que ese análisis completo se tenga en cuenta al confirmar si un ticker conviene, sin mostrar todo el detalle.
+Hallazgo previo, **sin tocar en este cambio:** `_fundamentals_ok` importa `score_fundamental_quality`, que no existe (la función se llama `compute_fundamental_quality`). El `except Exception: return True` lo oculta, así que el criterio 6 nunca descartó ninguna señal desde que se escribió (commit `cf93543`). Corregirlo cambia qué señales se publican y rompe la comparabilidad del corpus; queda pendiente de decisión aparte.
+
+**Decisión:**
+1. **Módulo nuevo `analysis/reversal/fundamental_dossier.py`.** Corre post-cap sobre las 0–5 publicadas y sobre los near-misses, nunca sobre el universo. Solo datos estructurados de yfinance, sin LLM. Califica seis dimensiones como `positive` / `neutral` / `negative` / `unknown`:
+   - `earnings_surprise`: EPS vs consenso, último trimestre y racha de 4 (`earnings_history`).
+   - `market_reaction`: movimiento close-to-close que absorbió el último reporte (BMO: mismo día; AMC: día siguiente; solo fecha: ventana de 2 días). Requiere la fecha real del reporte, que solo da `get_earnings_dates`, y esta necesita `lxml`.
+   - `trend_8q`: el estado existente de `compute_fundamental_quality` (filter2), sin duplicar su lógica.
+   - `cash_leverage`: FCF TTM, deuda neta/EBITDA TTM, cobertura de intereses. No aplica a entidades financieras.
+   - `analyst_revisions`: la tendencia que ya trae `analyst_revision.py`.
+   - `event_risk`: earnings dentro de la ventana (`data/earnings.py`).
+   `forward_pe` y `analyst_upside_pct` se registran como contexto y **no** se califican.
+2. **Veredicto** `solido` / `mixto` / `debil` / `no_verificado` por conteo de dimensiones positivas y negativas conocidas. **Es informativo: no cambia score, ranking ni publicación.** Sin datos de yfinance es siempre `no_verificado`.
+3. **Único veto: banderas duras**, condiciones conjuntivas y explícitas:
+   - RF1: sorpresa de EPS muy negativa **y** caída del precio tras ese mismo reporte, ambos recientes.
+   - RF2: estrés de solvencia: FCF TTM negativo **junto con** deuda neta/EBITDA muy alto, cobertura de intereses bajo el piso, o EBITDA no positivo con deuda neta. Las financieras quedan exentas.
+   Un veto reusa la ruta del gate de ex-dividendo (#41): `_apply_fundamental_gate` pone `tradeable=False` y `suppression_reason` solo si la oportunidad seguía operable (nunca pisa un motivo previo), la señal se graba como `suppressed` y conserva su outcome contrafactual (#45). Eso permite medir después si el veto habría evitado pérdidas.
+4. **Registro.** Una clave anidada `fundamental_dossier` (`version`, `verdict`, `ratings`, `red_flags`, `metrics`) en `signals.jsonl`, siempre presente: `null` significa "no corrió", distinto de `no_verificado`. En `near_misses.jsonl` la clave aparece solo cuando corrió; los near-misses **nunca vetan**, existen para crecer la muestra de calibración. Documentada en `analysis/query.py`.
+5. **Fail-open en todo.** Sin dato, timeout o excepción: la dimensión queda `unknown`, nunca hay bandera ni veto, y el fallo nunca bloquea el registro de la señal. Las descargas corren en paralelo bajo un tope de 90 s por lote; lo que no llegó se califica con los datos locales. Caché diaria reusando el almacén de news (`dossier_v1_<símbolo>`).
+6. **Reporte.** Bloque "Dossier fundamental" por oportunidad: veredicto y un ícono por dimensión; el detalle solo de lo negativo y las banderas duras.
+7. **Umbrales** en `analysis/reversal/dossier_thresholds.py`, todos **calibración pendiente**; no se documentan acá.
+
+**Alternativas descartadas:**
+- *Que el veredicto afecte el score desde el primer día:* los pesos no tienen evidencia y la hoja de ruta de confiabilidad dice que ninguna fuente de señal está validada. Se calibra con n≥40 contra los R-múltiplos de `outcomes_v2`.
+- *Guidance, narrativa de la reacción y riesgos legales/regulatorios en esta fase:* necesitan web search y la regla de grounding pendiente de #39. Quedan para la fase 2.
+- *Ampliar `FundamentalsSnapshot` y el fetch del universo (403 tickers):* aumenta el tiempo de una corrida ya lenta para datos que solo importan en 5–28 tickers. El dossier hace su propio fetch post-cap.
+- *Instalar `lxml` o editar `requirements.txt` desde el código:* es una decisión de entorno, no del módulo. Se hizo aparte, a pedido, el mismo 2026-12-15: `lxml>=5.0.0` en `requirements.txt` (versión instalada en el venv: 6.2.1).
+- *Estimar la fecha del reporte sin `lxml` (por ejemplo, fin de trimestre + un rezago típico):* sería una fecha inventada que alimentaría una bandera que veta.
+
+**Límites conocidos:**
+- `market_reaction` y RF1 dependen de `lxml`, ya declarado en `requirements.txt`. En un entorno sin él, la reacción queda `unknown` (con un `INFO` en el log) y RF1 no puede dispararse; RF2 y el resto funcionan igual. Verificado en vivo con y sin `lxml`.
+- La reacción queda `unknown` también cuando el reporte es muy reciente y aún no hay cierre de la sesión que lo absorbió (ej. un reporte after-close de la noche anterior).
+- No hay sorpresa de ingresos: yfinance solo da sorpresa de EPS.
+- El veredicto no está validado: puede no predecir el movimiento de precio en una operación de ~6,5 días. Se mide antes de usarlo.
+- Subyacentes en `yfinance_exclusions` y acciones argentinas no tienen dossier (`null`).
+- Las descargas rezagadas pasado el tope de 90 s siguen corriendo en segundo plano hasta su propio timeout de red.
+
+**Archivos:** `analysis/reversal/fundamental_dossier.py` (nuevo), `analysis/reversal/dossier_thresholds.py` (nuevo), `analysis/reversal/suppression.py`, `analysis/reversal/reversal_scanner.py`, `analysis/reversal/signal_registry.py`, `analysis/reversal/near_miss_tracker.py`, `output/reversal_report.py`, `analysis/query.py`, `tests/conftest.py`, `tests/test_fundamental_dossier.py` (nuevo).
+
+**Estado:** Activa (fase 1). Fase 2 (web search con grounding) y calibración pendientes.
