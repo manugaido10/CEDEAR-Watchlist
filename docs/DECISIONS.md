@@ -2488,6 +2488,33 @@ En paralelo, al revisar HSBC.BA (señal suprimida del 12-10): su ADV de 20 sesio
 
 **Estado:** Activa.
 
+
+## 55 — 2026-12-10: Overrides de ratio CEDEAR (HWM pasa de 1:1 a 52:1; el PDF de BYMA no refleja el split)
+
+**Contexto:** al revisar las filas de near-miss de HWM.BA con R entre −26 y −61 (`pct_change` −98 %) se encontró un split de 52:1 del CEDEAR el 2026-10-21 (yfinance `HWM.BA.splits` = 52.0). El PDF de BYMA del 2026-11-12 sigue publicando `1:1`, así que `universe_snapshot.json` también. Verificación independiente con el ratio implícito (subyacente USD × CCL / cierre del `.BA`): 51.8 el 2026-12-09 y 47.7–52.1 en 6 fechas posteriores al split; antes del split (2026-09-18) daba 1.02. El ratio de la fecha incorrecta distorsiona `argentina_adjustment.py` (precio implícito `underlying_usd / ratio × CCL`, 52 veces mayor al real) y el enriquecimiento de `fx_context.py`. Los precios del scanner vienen de yfinance (ya ajustado), no del ratio.
+Barrido del universo (260 de 340 CEDEARs de mercados US con cache): solo HWM difiere de verdad del ratio implícito. UL (3:1 vs 33.7) y TIIAY (1:1 vs 458.8) también difieren, sin split en yfinance; quedan **sin investigar**.
+
+**Decisión:**
+1. **`data/sources/cedear_ratio_overrides.yaml`** (dato versionado, mismo patrón que `yfinance_ticker_overrides.yaml`): por código BYMA, `ratio` (real), `pdf_ratio` (el que el PDF todavía publica), `effective` y `evidence`. `scripts/refresh_universe.py` lo aplica después de parsear el PDF y de los overrides de subyacente. El snapshot no se edita a mano.
+2. **El override solo se aplica mientras el PDF siga publicando `pdf_ratio`.** Si BYMA ya publica el ratio nuevo, avisa "remove the override"; si lo cambió a otro valor, avisa y **no aplica** (revisión humana). Así un override viejo nunca tapa una corrección posterior de BYMA.
+3. Una entrada mal formada (ratio inválido, falta `pdf_ratio`) hace fallar el script (`SystemExit`); nunca se salta en silencio.
+4. Las filas corregidas llevan `"ratio_source": "override"` en el snapshot; `raw_ratio_from_pdf` conserva el valor del PDF. El loader (`data/universe.py`) ignora la clave extra.
+5. Solo HWM en la tabla inicial. El snapshot regenerado difiere del commiteado únicamente en HWM (ratio, ratio por subyacente, `ratio_source`).
+
+**Alternativas descartadas:**
+- Editar `universe_snapshot.json` a mano: lo pisa el próximo refresh y viola la regla del script.
+- Override incondicional (sin `pdf_ratio`): taparía en silencio una corrección futura de BYMA.
+- Corregir HWM en las filas de tracking ya registradas: sigue la regla de no reescribir registros; las 6 filas de near-miss de HWM se excluyen por `basis_mismatch` (#50, ROADMAP A1).
+
+**Límites conocidos:**
+- El override es manual: un split futuro que BYMA no refleje no se detecta solo. Pendiente evaluar un chequeo automático (ratio implícito vs. universo) en el refresh; requiere red y subyacente, por eso no se incluyó.
+- El ratio 52:1 se infiere de yfinance + precios; no hay confirmación de BYMA. `ratio_source: override` deja visible que no viene del PDF.
+- UL.BA y TIIAY.BA siguen con diferencia sin explicar (ver Contexto).
+
+**Archivos:** `data/sources/cedear_ratio_overrides.yaml`, `scripts/refresh_universe.py`, `data/universe_snapshot.json`, `tests/test_refresh_universe_ratio_overrides.py`.
+
+**Estado:** Activa.
+
 ## 56 — 2026-12-15: Dossier fundamental de los candidatos de reversión — fase 1 (datos estructurados), veredicto informativo y veto solo por banderas duras
 
 **Contexto:** el único chequeo fundamental del scanner (criterio 6, `_fundamentals_ok`) mira la tendencia de 8 trimestres de ingresos, EPS y FCF. No ve sorpresa de EPS vs consenso, reacción del precio al reporte, caja y apalancamiento, ni revisiones de estimados. El news check (#24, #39) cubre guidance y litigios con un solo prompt y nunca veta. Un caso como ORCL (beat de ingresos y ganancias, FCF negativo por capex, deuda alta, reacción tibia) no se podía distinguir de una empresa sana. El pedido fue que ese análisis completo se tenga en cuenta al confirmar si un ticker conviene, sin mostrar todo el detalle.
