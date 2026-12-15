@@ -969,8 +969,10 @@ def scan_reversals(
     # ── Analyst revision enrichment (best-effort, post-cap, pre-record) ───────
     # Runs ONLY on the 0-5 published opportunities — never on the full universe.
     # Failure of this block does not affect signal recording.
+    # Also runs in dry-run (record=False): yfinance only, writes nothing, and the
+    # dossier below needs the trend to show the same ratings as an official run.
     _analyst_enrichments: dict = {}
-    if record and opportunities:
+    if opportunities:
         from analysis.reversal.analyst_revision import fetch_revisions
         try:
             _analyst_enrichments = fetch_revisions(opportunities, bundles)
@@ -980,8 +982,9 @@ def scan_reversals(
     # ── Fundamental dossier (Decision #56) ────────────────────────────────────
     # Best-effort, post-cap, pre-record. Structured data only (no LLM). The verdict
     # is informational; only hard red flags veto, and only on still-tradeable
-    # opportunities. Failure here never blocks signal recording.
-    if record and opportunities:
+    # opportunities. Failure here never blocks signal recording. Runs in dry-run too
+    # (no LLM cost, nothing is written) so a preview shows the verdict and the veto.
+    if opportunities:
         try:
             from analysis.reversal.fundamental_dossier import DossierTarget, build_dossiers
             _bundle_by_symbol = {b.metadata.symbol_ars: b for b in bundles}
