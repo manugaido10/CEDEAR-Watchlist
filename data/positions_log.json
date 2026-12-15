@@ -457,9 +457,9 @@
     "entry_price_ars": 15970.0,
     "score_at_entry": 63.0,
     "invalidation_at_entry_ars": 15267.5,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-12-15",
+    "close_reason": "stop"
   },
   {
     "symbol": "BMNR.BA",
@@ -479,9 +479,9 @@
     "entry_price_ars": 14810.0,
     "score_at_entry": 63.0,
     "invalidation_at_entry_ars": 13977.15,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-12-15",
+    "close_reason": "stop"
   },
   {
     "symbol": "HSBC.BA",
@@ -490,9 +490,9 @@
     "entry_price_ars": 72175.0,
     "score_at_entry": 73.0,
     "invalidation_at_entry_ars": 69491.51,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-12-15",
+    "close_reason": "stop"
   },
   {
     "symbol": "QCOM.BA",
@@ -501,9 +501,9 @@
     "entry_price_ars": 24530.0,
     "score_at_entry": 73.0,
     "invalidation_at_entry_ars": 23993.12,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-12-15",
+    "close_reason": "stop"
   },
   {
     "symbol": "ADI.BA",
@@ -512,6 +512,50 @@
     "entry_price_ars": 39480.0,
     "score_at_entry": 63.0,
     "invalidation_at_entry_ars": 38713.11,
+    "status": "closed",
+    "close_date": "2026-12-15",
+    "close_reason": "stop"
+  },
+  {
+    "symbol": "ROST.BA",
+    "source": "reversal",
+    "open_date": "2026-12-15",
+    "entry_price_ars": 84900.0,
+    "score_at_entry": 80.0,
+    "invalidation_at_entry_ars": 81976.62,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "FDX.BA",
+    "source": "reversal",
+    "open_date": "2026-12-15",
+    "entry_price_ars": 52050.0,
+    "score_at_entry": 73.0,
+    "invalidation_at_entry_ars": 51133.18,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "WFC.BA",
+    "source": "reversal",
+    "open_date": "2026-12-15",
+    "entry_price_ars": 26260.0,
+    "score_at_entry": 70.0,
+    "invalidation_at_entry_ars": 25767.51,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "UGP.BA",
+    "source": "reversal",
+    "open_date": "2026-12-15",
+    "entry_price_ars": 9340.0,
+    "score_at_entry": 63.0,
+    "invalidation_at_entry_ars": 8928.85,
     "status": "open",
     "close_date": null,
     "close_reason": null
