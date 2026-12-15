@@ -1036,6 +1036,33 @@ def scan_reversals(
         except Exception as exc:
             logger.warning("scan_reversals: fundamental dossier failed — %s", exc)
 
+    # ── Qualitative dossier (Decision #58) ────────────────────────────────────
+    # Phase 2: guidance, reaction narrative and legal/regulatory risk from a web search,
+    # graded by severity and accepted only with a citation. Paid (one call per candidate),
+    # so it runs like the news check: official runs with a cache only, never in dry-run.
+    # Informational: it refreshes the verdict but never vetoes. Failure here is silent.
+    if record and opportunities and cache is not None:
+        try:
+            from analysis.reversal.qualitative_dossier import (
+                QualTarget, analyze_all, apply_to_dossier,
+            )
+            _qb = {b.metadata.symbol_ars: b for b in bundles}
+            _qual_targets = [
+                QualTarget(opp.symbol, opp.name, _qb[opp.symbol].metadata.symbol_underlying)
+                for opp in opportunities
+                if opp.fundamental_dossier is not None and opp.symbol in _qb
+            ]
+            for _sym, _qual in analyze_all(_qual_targets, cache).items():
+                _opp = next(o for o in opportunities if o.symbol == _sym)
+                apply_to_dossier(_opp.fundamental_dossier, _qual)
+                logger.info(
+                    "dossier-qual: %s → %s %s%s", _sym, _opp.fundamental_dossier.verdict,
+                    " ".join(f"{f.dimension}={f.rating}" for f in _qual.findings) or "sin hallazgos",
+                    f" (error: {_qual.error})" if _qual.error else "",
+                )
+        except Exception as exc:
+            logger.warning("scan_reversals: qualitative dossier failed — %s", exc)
+
     # ── FX context enrichment (Decision #31 / Roadmap Fase A2) ────────────────
     # Best-effort, post-cap, pre-record. Applies to CEDEAR opportunities only;
     # argentine stocks are silently absent from the enrichment map. Failure of

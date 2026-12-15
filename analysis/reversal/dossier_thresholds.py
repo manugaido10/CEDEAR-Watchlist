@@ -40,6 +40,9 @@ VERDICT_MIN_KNOWN_DIMENSIONS: int = 3     # fewer known dimensions → NO_VERIFI
 VERDICT_SOLID_MIN_POSITIVE: int = 2       # SÓLIDO: 0 negatives and at least this many positives
 VERDICT_WEAK_MIN_NEGATIVE: int = 2        # DÉBIL: this many negatives (or 1 with 0 positives)
 
+# ── Qualitative layer (phase 2, DECISIONS #58) ────────────────────────────────
+QUAL_MAX_AGE_DAYS: int = 120              # a finding whose newest date is older is stale → unknown
+
 # ── Fetch ─────────────────────────────────────────────────────────────────────
 DOSSIER_CACHE_TTL_DAYS: int = 1           # same-day freshness, like the news check
 DOSSIER_MAX_WORKERS: int = 4

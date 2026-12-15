@@ -84,6 +84,8 @@ class FundamentalDossier:
     red_flags: List[str] = field(default_factory=list)
     metrics: Dict[str, Any] = field(default_factory=dict)
     version: str = T.DOSSIER_VERSION
+    has_raw: bool = True                       # False when no structured data was fetched
+    qualitative: Optional[Dict[str, Any]] = None   # phase 2 record (DECISIONS #58); None = did not run
 
     def rating(self, name: str) -> str:
         for d in self.dimensions:
@@ -93,13 +95,16 @@ class FundamentalDossier:
 
     def to_record(self) -> Dict[str, Any]:
         """Nested dict stored under ``fundamental_dossier`` in signals/near_misses."""
-        return {
+        rec: Dict[str, Any] = {
             "version": self.version,
             "verdict": self.verdict,
             "ratings": {d.name: d.rating for d in self.dimensions},
             "red_flags": list(self.red_flags),
             "metrics": dict(self.metrics),
         }
+        if self.qualitative is not None:
+            rec["qualitative"] = self.qualitative
+        return rec
 
 
 @dataclass
@@ -556,7 +561,9 @@ def build_dossier(
             "forward_pe": _num(raw.get("forward_pe")),          # context only, not rated
             "analyst_upside_pct": _num(raw.get("analyst_upside_pct")),  # context only, not rated
         })
-    return FundamentalDossier(verdict=verdict, dimensions=dims, red_flags=flags, metrics=metrics)
+    return FundamentalDossier(
+        verdict=verdict, dimensions=dims, red_flags=flags, metrics=metrics, has_raw=raw is not None,
+    )
 
 
 # ── Orchestration ─────────────────────────────────────────────────────────────

@@ -28,6 +28,15 @@ def _offline_fundamental_dossier(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def _offline_qualitative_dossier(monkeypatch):
+    """The qualitative dossier calls the Anthropic API (Decision #58). Tests that exercise
+    it patch ``_call_model`` themselves; everything else gets 'API failed' offline."""
+    monkeypatch.setattr(
+        "analysis.reversal.qualitative_dossier._call_model", lambda prompt: None,
+    )
+
+
 # ── Tracking-data isolation ──────────────────────────────────────────────────
 # The tracking modules default to relative paths under data/reversal_tracking/.
 # Without redirection, any test that calls them without its own sandbox writes

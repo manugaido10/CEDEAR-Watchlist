@@ -32,6 +32,7 @@ _RATING_ICON = {"positive": "✅", "neutral": "➖", "negative": "❌", "unknown
 _DIMENSION_LABEL = {
     "earnings_surprise": "resultados", "market_reaction": "reacción", "trend_8q": "tendencia 8T",
     "cash_leverage": "caja/deuda", "analyst_revisions": "analistas", "event_risk": "eventos",
+    "guidance": "guidance", "reaction_narrative": "narrativa", "legal_regulatory": "legal/reg",
 }
 
 
