@@ -51,6 +51,8 @@ MA200_PROXIMITY = 0.02       # 2% proximity for MA200 catalyst
 INVALIDATION_BUFFER = 0.015  # 1.5% below support
 ATR_PERIOD = 14              # Wilder ATR (instrumentation only, Fase B1)
 
+SHORT_HISTORY_BARS = 200     # below this the MA200 cannot be computed (report warning only)
+
 # Weekly trend thresholds
 WEEKLY_STRENGTH_NEUTRAL_MIN = 8.0   # weekly_strength >= this → positive/neutral
 WEEKLY_MA50_SLOPE_LOOKBACK = 8      # weeks for MA50 slope
@@ -735,6 +737,14 @@ def _evaluate_bundle(
         adv_median_ars=round(m.adv_median_ars, 0) if m.adv_median_ars is not None else None,
         instrumentation=m.instrumentation,
     )
+
+    # Informational only: a recently listed CEDEAR has a genuinely short history, so the
+    # MA200 (support and catalyst) cannot exist for it. Never gates or scores.
+    if len(m.close) < SHORT_HISTORY_BARS:
+        opp.warnings.append(
+            f"⚠ Historial corto: {len(m.close)} barras (menos de {SHORT_HISTORY_BARS}) — "
+            "sin MA200; soporte y catalizadores se limitan a MA50, mínimo reciente y divergencia"
+        )
 
     if bundle.metadata.symbol_underlying:
         result = check_earnings_warning(bundle.metadata.symbol_underlying)
