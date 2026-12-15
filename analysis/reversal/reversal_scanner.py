@@ -32,6 +32,7 @@ from analysis.reversal.instrumentation import (
 )
 
 if TYPE_CHECKING:
+    from analysis.reversal.fundamental_dossier import FundamentalDossier
     from analysis.reversal.news_check import NewsCheckResult
 
 logger = logging.getLogger(__name__)
@@ -92,6 +93,9 @@ class ReversalOpportunity:
     # P2: 5d/20d over valid sessions (no phantom bars / underlying-market holidays); recorded only.
     volume_ratio_clean: Optional[float] = None
     vol_clean_calendar: Optional[str] = None    # "nyse" | "b3" | "none" (Decision #47)
+    # Decision #56: fundamental dossier. The verdict is informational; only its hard
+    # red flags can veto (via tradeable=False). None = the dossier did not run.
+    fundamental_dossier: Optional["FundamentalDossier"] = None
 
 
 # ── Bundle metrics (shared with near_miss_tracker) ────────────────────────────
@@ -772,6 +776,24 @@ def _apply_ex_dividend_gate(opp: ReversalOpportunity, data_date: Optional[date])
         opp.suppression_reason = reason
 
 
+def _apply_fundamental_gate(opp: ReversalOpportunity) -> None:
+    """Fundamental hard-red-flag gate (Decision #56).
+
+    Same mechanism as the ex-dividend gate: runs only on opportunities still
+    tradeable (an earlier reason is never overwritten) and reuses
+    tradeable=False / suppression_reason, so the signal is recorded as
+    ``suppressed`` and keeps its counterfactual outcome (#45). The dossier
+    verdict never vetoes — only its explicit red flags.
+    """
+    if not opp.tradeable:
+        return
+    from analysis.reversal.suppression import check_fundamental_gate
+    reason = check_fundamental_gate(opp.fundamental_dossier)
+    if reason is not None:
+        opp.tradeable = False
+        opp.suppression_reason = reason
+
+
 def scan_reversals(
     bundles: List[TickerBundle],
     scan_date: str = "",
@@ -955,6 +977,37 @@ def scan_reversals(
         except Exception as exc:
             logger.warning("scan_reversals: analyst revision enrichment failed — %s", exc)
 
+    # ── Fundamental dossier (Decision #56) ────────────────────────────────────
+    # Best-effort, post-cap, pre-record. Structured data only (no LLM). The verdict
+    # is informational; only hard red flags veto, and only on still-tradeable
+    # opportunities. Failure here never blocks signal recording.
+    if record and opportunities:
+        try:
+            from analysis.reversal.fundamental_dossier import DossierTarget, build_dossiers
+            _bundle_by_symbol = {b.metadata.symbol_ars: b for b in bundles}
+            _targets = []
+            for opp in opportunities:
+                _b = _bundle_by_symbol.get(opp.symbol)
+                _targets.append(DossierTarget(
+                    symbol_ars=opp.symbol,
+                    symbol_underlying=_b.metadata.symbol_underlying if _b else None,
+                    bundle=_b,
+                    analyst_trend=(_analyst_enrichments.get(opp.symbol) or {}).get("trend"),
+                    earnings_status=opp.earnings_status,
+                    days_to_earnings=opp.days_to_earnings,
+                ))
+            _dossiers = build_dossiers(_targets, cache)
+            for opp in opportunities:
+                opp.fundamental_dossier = _dossiers.get(opp.symbol)
+                _apply_fundamental_gate(opp)
+                if opp.fundamental_dossier is not None and opp.fundamental_dossier.red_flags:
+                    logger.info(
+                        "scan_reversals: %s — bandera fundamental dura (tradeable=%s)",
+                        opp.symbol, opp.tradeable,
+                    )
+        except Exception as exc:
+            logger.warning("scan_reversals: fundamental dossier failed — %s", exc)
+
     # ── FX context enrichment (Decision #31 / Roadmap Fase A2) ────────────────
     # Best-effort, post-cap, pre-record. Applies to CEDEAR opportunities only;
     # argentine stocks are silently absent from the enrichment map. Failure of
@@ -1026,8 +1079,31 @@ def scan_reversals(
                     logger.warning(
                         "scan_reversals: near-miss analyst enrichment failed — %s", exc
                     )
+            # Fundamental dossier for near-misses (Decision #56): recorded only, never
+            # vetoes. It exists to grow the calibration sample for the verdict.
+            nm_dossiers: dict = {}
+            if near_misses:
+                try:
+                    from analysis.reversal.fundamental_dossier import DossierTarget, build_dossiers
+                    _nm_bundles = {b.metadata.symbol_ars: b for b in bundles}
+                    _nm_targets = [
+                        DossierTarget(
+                            symbol_ars=nm.symbol,
+                            symbol_underlying=(
+                                _nm_bundles[nm.symbol].metadata.symbol_underlying
+                                if nm.symbol in _nm_bundles else None
+                            ),
+                            bundle=_nm_bundles.get(nm.symbol),
+                            analyst_trend=(nm_enrichments.get(nm.symbol) or {}).get("trend"),
+                        )
+                        for nm in near_misses
+                    ]
+                    nm_dossiers = build_dossiers(_nm_targets, cache)
+                except Exception as exc:
+                    logger.warning("scan_reversals: near-miss dossier failed — %s", exc)
             record_near_misses(
                 near_misses, scan_date, enrichments=nm_enrichments, data_date=data_date,
+                dossiers=nm_dossiers,
             )
         except Exception as exc:
             logger.warning("scan_reversals: failed to record near-misses — %s", exc)

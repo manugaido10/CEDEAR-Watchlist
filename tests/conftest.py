@@ -19,6 +19,15 @@ def _offline_ex_dividend(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def _offline_fundamental_dossier(monkeypatch):
+    """The dossier fetches from yfinance (Decision #56). Tests that exercise the
+    fetch patch it themselves; everything else gets 'no data' offline."""
+    monkeypatch.setattr(
+        "analysis.reversal.fundamental_dossier._fetch_raw", lambda symbol: None,
+    )
+
+
 # ── Tracking-data isolation ──────────────────────────────────────────────────
 # The tracking modules default to relative paths under data/reversal_tracking/.
 # Without redirection, any test that calls them without its own sandbox writes

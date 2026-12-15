@@ -25,6 +25,37 @@ def _ars(v: float) -> str:
     return f"{int(round(v)):,}".replace(",", ".")
 
 
+_VERDICT_LABEL = {
+    "solido": "SÓLIDO", "mixto": "MIXTO", "debil": "DÉBIL", "no_verificado": "NO VERIFICADO",
+}
+_RATING_ICON = {"positive": "✅", "neutral": "➖", "negative": "❌", "unknown": "❔"}
+_DIMENSION_LABEL = {
+    "earnings_surprise": "resultados", "market_reaction": "reacción", "trend_8q": "tendencia 8T",
+    "cash_leverage": "caja/deuda", "analyst_revisions": "analistas", "event_risk": "eventos",
+}
+
+
+def _dossier_lines(dossier: Optional[object]) -> List[str]:
+    """Compact dossier block (Decision #56): verdict, one icon per dimension, then
+    detail only for what is negative. Empty when the dossier did not run."""
+    if dossier is None:
+        return []
+    verdict = _VERDICT_LABEL.get(getattr(dossier, "verdict", ""), str(getattr(dossier, "verdict", "")))
+    dims = list(getattr(dossier, "dimensions", []) or [])
+    icons = " · ".join(
+        f"{_DIMENSION_LABEL.get(d.name, d.name)} {_RATING_ICON.get(d.rating, '❔')}" for d in dims
+    )
+    lines = ["### Dossier fundamental", "", f"**{verdict}** — {icons}", ""]
+    for d in dims:
+        if d.rating == "negative":
+            lines.append(f"- ❌ {_DIMENSION_LABEL.get(d.name, d.name)}: {d.detail}")
+    for flag in getattr(dossier, "red_flags", []) or []:
+        lines.append(f"- 🚩 **Bandera dura:** {flag}")
+    if lines[-1] != "":
+        lines.append("")
+    return lines
+
+
 # ── Markdown builder ──────────────────────────────────────────────────────────
 
 def _build_markdown(
@@ -111,6 +142,8 @@ def _build_markdown(
                     f"- Score al ingreso: {score_prev:.1f}",
                     "",
                 ]
+
+            lines += _dossier_lines(getattr(opp, "fundamental_dossier", None))
 
             if opp.warnings:
                 lines += ["### Advertencias", ""]

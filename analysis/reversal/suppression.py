@@ -260,6 +260,21 @@ def check_ex_dividend_gate(
     )
 
 
+# ── Part D — Fundamental hard red flags (Decision #56) ───────────────────────
+
+def check_fundamental_gate(dossier: object) -> Optional[str]:
+    """Return a Spanish reason when the dossier carries a hard red flag, else None.
+
+    Only ``red_flags`` can veto — they are explicit conjunctive conditions
+    (see fundamental_dossier.detect_red_flags). The verdict (SOLIDO / MIXTO /
+    DEBIL) never does. Fail-open: no dossier, or no flags, returns None.
+    """
+    flags = getattr(dossier, "red_flags", None)
+    if not flags:
+        return None
+    return "no operable: bandera fundamental dura — " + "; ".join(flags)
+
+
 # ── Orchestrator ─────────────────────────────────────────────────────────────
 
 def evaluate_suppressions(

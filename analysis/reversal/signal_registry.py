@@ -73,6 +73,21 @@ def _news_fields(opp: Any) -> Dict[str, Any]:
     return fields
 
 
+def _dossier_record(opp: Any) -> Optional[Dict[str, Any]]:
+    """The nested ``fundamental_dossier`` record for one opportunity. Never raises."""
+    dossier = getattr(opp, "fundamental_dossier", None)
+    if dossier is None:
+        return None
+    try:
+        return dossier.to_record()
+    except Exception as exc:
+        logger.warning(
+            "signal_registry: fundamental_dossier.to_record failed for %s — %s; recorded as null",
+            getattr(opp, "symbol", "?"), exc,
+        )
+        return None
+
+
 def record_signals(
     opportunities: list,  # List[ReversalOpportunity] — avoid circular import
     scan_date: str,
@@ -160,6 +175,8 @@ def record_signals(
         record.update(ex_dividend.to_record())
         # Decision #39: news check fields, always present; all null = did not run.
         record.update(_news_fields(opp))
+        # Decision #56: fundamental dossier, always present; null = did not run.
+        record["fundamental_dossier"] = _dossier_record(opp)
         _append_record(record)
         logger.debug("signal_registry: recorded %s for %s", opp.symbol, scan_date)
 

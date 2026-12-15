@@ -89,6 +89,13 @@ fx_context (signals):
            pct_change_usd_implied_5d/20d, fx_context_source)
     Access: fx_context.pct_change_usd_implied_5d
 
+fundamental_dossier (signals, near_misses; Decision #56):
+    STRUCT(version, verdict, ratings STRUCT(earnings_surprise, market_reaction,
+           trend_8q, cash_leverage, analyst_revisions, event_risk),
+           red_flags VARCHAR[], metrics STRUCT(...))
+    NULL = the dossier did not run (e.g. Argentine stock, or rows before #56).
+    Access: fundamental_dossier.verdict, fundamental_dossier.ratings.cash_leverage
+
 ────────────────────────────────────────────────────────────────────────────────
 MARGINS COLUMN (near_misses) — JSON VARCHAR
 ────────────────────────────────────────────────────────────────────────────────

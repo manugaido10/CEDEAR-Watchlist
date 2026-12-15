@@ -20,7 +20,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -71,6 +71,7 @@ def _append_record(
     r: NearMissRecord,
     enrichment: Optional[Dict] = None,
     data_date: Optional[str] = None,
+    dossier: Optional[Any] = None,
 ) -> None:
     _ensure_path()
     payload: Dict = {
@@ -94,6 +95,9 @@ def _append_record(
     payload.update((r.instrumentation or PriceInstrumentation()).to_record())
     if enrichment is not None:
         payload["analyst_revision"] = enrichment
+    # Decision #56: present only when the dossier ran for this near-miss.
+    if dossier is not None:
+        payload["fundamental_dossier"] = dossier.to_record()
     with NEAR_MISSES_PATH.open("a", encoding="utf-8") as f:
         f.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
@@ -295,6 +299,7 @@ def record_near_misses(
     scan_date: str,
     enrichments: Optional[Dict] = None,
     data_date: Optional[str] = None,
+    dossiers: Optional[Dict] = None,
 ) -> None:
     """Append records to near_misses.jsonl and log gate distribution summary.
 
@@ -322,6 +327,7 @@ def record_near_misses(
             r,
             enrichment=enrichments.get(r.symbol) if enrichments else None,
             data_date=data_date,
+            dossier=dossiers.get(r.symbol) if dossiers else None,
         )
         written.append(r)
 
