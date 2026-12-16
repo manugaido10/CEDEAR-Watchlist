@@ -326,6 +326,41 @@ class TestParseExtras:
         assert (r.status, r.discarded_stale, r.categories) == (NewsCheckStatus.VERIFIED_CLEAR, 1, [])
 
 
+class TestWarnLines:
+    def test_outcomes_in_model_order(self):
+        llm = (
+            "WARN: Analyst | old | MarketBeat, August 5, 2026\n"
+            "WARN: Analyst | future | MarketBeat, September 26, 2026\n"
+            "WARN: Guidance | ok | Reuters, September 5, 2026\n"
+            "WARN: Regulatory | ok2 | Reuters, September 6, 2026\n"
+            "WARN: FX/Macro | cut | Reuters, September 7, 2026"
+        )
+        r = _parse_response(llm, "X.BA", SCAN_DATE)
+        assert [w["outcome"] for w in r.warn_lines] == [
+            "stale", "future", "kept", "kept", "truncated"]
+        assert r.warn_lines[0]["text"].startswith("WARN: Analyst | old")
+        assert len(r.warnings) == 2          # published output unchanged
+
+    def test_stale_numeric_date_recorded(self):
+        r = _parse_response("WARN: Analyst | s | MarketBeat, 05/08/2026", "X.BA", SCAN_DATE)
+        assert r.status == NewsCheckStatus.VERIFIED_CLEAR
+        assert [w["outcome"] for w in r.warn_lines] == ["stale"]
+
+    def test_future_only_path_recorded(self):
+        r = _parse_response("WARN: Analyst | f | MarketBeat, September 26, 2026", "X.BA", SCAN_DATE)
+        assert r.status == NewsCheckStatus.UNVERIFIED
+        assert [w["outcome"] for w in r.warn_lines] == ["future"]
+
+    def test_no_warn_lines_gives_empty_list(self):
+        assert _parse_response("CLEAR", "X.BA", SCAN_DATE).warn_lines == []
+        assert _parse_response("UNVERIFIED", "X.BA", SCAN_DATE).warn_lines == []
+
+    def test_text_capped(self):
+        long = "WARN: Analyst | " + "x" * 2000 + " | MarketBeat, September 5, 2026"
+        r = _parse_response(long, "X.BA", SCAN_DATE)
+        assert len(r.warn_lines[0]["text"]) == nc.NEWS_WARN_LINE_MAX_CHARS
+
+
 # ── to_record / record_signals ───────────────────────────────────────────────
 
 def _full_result():
@@ -334,6 +369,7 @@ def _full_result():
         warnings=["⚠ NEWS [VERIFIED]: Analyst | x | y"],
         categories=["analyst"],
         discarded_future=0, discarded_stale=1,
+        warn_lines=[{"text": "WARN: Analyst | x | y", "outcome": "kept"}],
         evidence=NewsEvidence(
             results=[{"url": "https://a.com", "title": "A", "page_age": None}],
             citations=[{"url": "https://a.com", "title": "A", "cited_text": "cut"}],
@@ -357,7 +393,7 @@ def _opp(news_check=None):
 class TestRecord:
     def test_to_record_has_all_keys(self):
         rec = _full_result().to_record()
-        assert len(NEWS_RECORD_KEYS) == 12
+        assert len(NEWS_RECORD_KEYS) == 13
         assert tuple(rec.keys()) == NEWS_RECORD_KEYS
         assert rec["news_stop_reason"] == "pause_turn"
         assert rec["news_status"] == "verified_warning"
@@ -372,6 +408,7 @@ class TestRecord:
         for k in ("news_web_search_requests", "news_search_errors", "news_results",
                   "news_citations", "news_stop_reason"):
             assert rec[k] is None
+        assert rec["news_warn_lines"] == []
 
     @pytest.fixture
     def signals_path(self, tmp_path, monkeypatch):
@@ -397,6 +434,7 @@ class TestRecord:
         assert rec["news_citations"][0]["cited_text"] == "cut"
         assert rec["news_prompt_version"] == NEWS_PROMPT_VERSION
         assert rec["news_stop_reason"] == "pause_turn"
+        assert rec["news_warn_lines"] == [{"text": "WARN: Analyst | x | y", "outcome": "kept"}]
         assert all(k in rec for k in NEWS_RECORD_KEYS)
         json.dumps(rec, allow_nan=False)
 

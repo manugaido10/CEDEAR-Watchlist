@@ -43,6 +43,13 @@ NEWS_REVERSAL_MAX_CITATIONS: int = 10   # recorded citations cap, after dedup (D
 NEWS_PROMPT_VERSION: str = "2026-11-v1"  # label for the current _build_prompt text; bump on any change
 NEWS_EVIDENCE_VERSION: int = 2          # schema version of the cached/recorded NewsEvidence
 NEWS_EVIDENCE_MAX_RESULTS: int = 20     # recorded results cap (cited URLs always kept on top)
+NEWS_WARN_LINE_MAX_CHARS: int = 600     # recorded WARN text cap (record-only, Decision #61)
+
+# Outcome of each raw WARN line, recorded in ``news_warn_lines``.
+WARN_KEPT = "kept"            # survived both guards and the truncation cap → published
+WARN_TRUNCATED = "truncated"  # survived both guards but cut by NEWS_REVERSAL_MAX_WARNINGS
+WARN_STALE = "stale"          # dropped by the 30-day window guard
+WARN_FUTURE = "future"        # dropped by the future-date guard
 
 # Numeric category index (prompt order) → normalized category name.
 _CATEGORY_BY_INDEX: dict = {
@@ -64,6 +71,7 @@ NEWS_RECORD_KEYS: Tuple[str, ...] = (
     "news_results",
     "news_citations",
     "news_stop_reason",
+    "news_warn_lines",
 )
 
 # Cache namespace prefix — prevents collision with watchlist news gate entries
@@ -217,6 +225,9 @@ class NewsCheckResult:
     categories: List[str] = field(default_factory=list)  # surviving WARN categories, post-truncation
     discarded_future: int = 0     # WARN lines dropped by the future-date guard
     discarded_stale: int = 0      # WARN lines dropped by the 30-day window guard
+    # Every raw WARN line the model emitted, with its outcome (WARN_* constants).
+    # Record-only (Decision #61): empty when the model emitted no WARN line.
+    warn_lines: List[dict] = field(default_factory=list)
     evidence: Optional[NewsEvidence] = None
     from_cache: Optional[bool] = None
     model: Optional[str] = None
@@ -238,6 +249,7 @@ class NewsCheckResult:
             "news_results": [dict(r) for r in ev.results] if ev else None,
             "news_citations": [dict(c) for c in ev.citations] if ev else None,
             "news_stop_reason": ev.stop_reason if ev else None,
+            "news_warn_lines": [dict(w) for w in self.warn_lines],
         }
 
 
@@ -659,6 +671,7 @@ def _parse_response(llm_text: str, symbol: str, scan_date: date | None = None) -
         #   Lower bound: all dates older than 30 days → model found real but stale news
         #                → treat as CLEAR (no relevant recent news within window)
         valid_warn: List[str] = []
+        outcomes: List[Tuple[str, str]] = []   # (raw line, WARN_* outcome) in model order
         future_count = 0
         stale_count = 0
         for wl in warn_lines:
@@ -670,6 +683,7 @@ def _parse_response(llm_text: str, symbol: str, scan_date: date | None = None) -
 
             if is_future_hallu:
                 future_count += 1
+                outcomes.append((wl, WARN_FUTURE))
                 logger.warning(
                     "%s: news check — descartando WARN con fecha futura%s (posible alucinación): '%.120s'",
                     symbol,
@@ -678,6 +692,7 @@ def _parse_response(llm_text: str, symbol: str, scan_date: date | None = None) -
                 )
             elif _has_only_stale_dates(wl, _scan_date):
                 stale_count += 1
+                outcomes.append((wl, WARN_STALE))
                 logger.warning(
                     "%s: news check — descartando WARN fuera de ventana 30 días: '%.120s'",
                     symbol,
@@ -685,6 +700,17 @@ def _parse_response(llm_text: str, symbol: str, scan_date: date | None = None) -
                 )
             else:
                 valid_warn.append(wl)
+                outcomes.append((wl, WARN_KEPT))
+
+        # Surviving lines beyond the truncation cap are recorded as such, not as kept.
+        _kept_seen = 0
+        recorded: List[dict] = []
+        for text, outcome in outcomes:
+            if outcome == WARN_KEPT:
+                _kept_seen += 1
+                if _kept_seen > NEWS_REVERSAL_MAX_WARNINGS:
+                    outcome = WARN_TRUNCATED
+            recorded.append({"text": text[:NEWS_WARN_LINE_MAX_CHARS], "outcome": outcome})
 
         if future_count > 0 and not valid_warn:
             return NewsCheckResult(
@@ -692,6 +718,7 @@ def _parse_response(llm_text: str, symbol: str, scan_date: date | None = None) -
                 warnings=["⚠ NEWS [UNVERIFIED]: hallazgo descartado — fecha futura detectada (posible alucinación del modelo)"],
                 discarded_future=future_count,
                 discarded_stale=stale_count,
+                warn_lines=recorded,
             )
 
         # All findings were stale (real dates, but outside the 30-day window).
@@ -702,6 +729,7 @@ def _parse_response(llm_text: str, symbol: str, scan_date: date | None = None) -
                 status=NewsCheckStatus.VERIFIED_CLEAR,
                 discarded_future=future_count,
                 discarded_stale=stale_count,
+                warn_lines=recorded,
             )
 
         if valid_warn:
@@ -718,6 +746,7 @@ def _parse_response(llm_text: str, symbol: str, scan_date: date | None = None) -
                 categories=[_normalized_category(line) for line in valid_warn],
                 discarded_future=future_count,
                 discarded_stale=stale_count,
+                warn_lines=recorded,
             )
 
     # Scan all lines for CLEAR or UNVERIFIED — the verdict may appear after preamble text

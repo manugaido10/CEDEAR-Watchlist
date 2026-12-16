@@ -2665,3 +2665,21 @@ Alcance medido sobre el corpus con `data_date` (25 señales y 123 near-misses): 
 **Archivos:** `analysis/reversal/news_check.py` (`_scan_date_candidates` nuevo; `_extract_dates`, `_has_future_date`, `_has_only_stale_dates`, `_has_future_date_beyond_horizon`), `tests/test_news_check.py` (clase `TestNumericDates`, 13 tests).
 
 **Estado:** Activa.
+
+
+## 61 — 2026-12-16: `signals.jsonl` persiste el texto de cada WARN del news check (`news_warn_lines`, solo registro)
+
+**Contexto:** `signals.jsonl` guardaba `news_categories` y los contadores `news_discarded_*`, pero no el texto de los WARN. Sin él no se puede auditar cuántas señales anteriores al 2026-12-16 quedaron en `verified_warning` por una fecha numérica que la guarda no reconocía (#60). Sigue la línea "registrar ahora, decidir después" de #36 y #39.
+
+**Decisión:**
+1. **Key nueva `news_warn_lines`** (la 13.ª de `NEWS_RECORD_KEYS`, aditiva, al final): lista de `{"text", "outcome"}`, una por cada línea `WARN:` que emitió el modelo, en el orden de la respuesta. `outcome` ∈ `kept` (sobrevivió y se publica), `truncated` (sobrevivió pero quedó fuera del tope de `NEWS_REVERSAL_MAX_WARNINGS`), `stale` (guarda de 30 días), `future` (guarda de fecha futura / horizonte de calendario).
+2. **Valores:** lista vacía (`[]`) si el news check corrió y el modelo no emitió ningún WARN (CLEAR / UNVERIFIED sin WARN); `null` si el news check no corrió, igual que las otras 12 keys.
+3. **`text`** es la línea cruda tal como la devolvió el modelo (empieza en `WARN:`), con tope de `NEWS_WARN_LINE_MAX_CHARS = 600` caracteres.
+4. **Sin cambio de comportamiento:** `news_status`, `warnings`, `categories`, los contadores y lo que se publica son idénticos. El caché no se invalida (`_parse_response` corre sobre `llm_text` también en cache hit), así que las corridas del mismo día ya cacheadas igual graban el campo.
+5. **Tamaño:** el bloque `news_*` pesa hoy ~1,2 KB por fila de 2 KB (n=125); un WARN suma ~0,2–0,4 KB, con a lo sumo unos pocos por fila. Es despreciable frente a `news_results` / `news_citations`.
+
+**Limitación:** las señales anteriores a este cambio no tienen el campo (la key falta, no es `null`); el alcance histórico de #60 solo se puede medir hacia adelante.
+
+**Archivos:** `analysis/reversal/news_check.py` (`NEWS_RECORD_KEYS`, `NewsCheckResult.warn_lines`, `to_record`, `_parse_response`), `tests/test_news_evidence.py` (`TestWarnLines`; conteo de keys 12 → 13).
+
+**Estado:** Activa.
