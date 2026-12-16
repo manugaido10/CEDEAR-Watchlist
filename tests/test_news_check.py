@@ -10,6 +10,7 @@ from analysis.reversal.news_check import (
     CALENDAR_MAX_HORIZON_DAYS,
     NewsCheckStatus,
     _extract_dates,
+    _scan_date_candidates,
     _extract_warn_category,
     _has_future_date,
     _has_future_date_beyond_horizon,
@@ -304,3 +305,62 @@ class TestHasFutureDateBeyondHorizon:
 
     def test_no_date_not_flagged(self):
         assert not _has_future_date_beyond_horizon("no date here", SCAN_DATE, 90)
+
+
+# ── Numeric dates NN/NN/YYYY (Decision #60) ───────────────────────────────────
+
+class TestNumericDates:
+    """Numeric dates used to be invisible to the guards, so stale findings passed as VERIFIED."""
+
+    def test_candidates_two_readings_us_first(self):
+        assert _scan_date_candidates("BofA, 10/07/2026") == [(date(2026, 10, 7), date(2026, 7, 10))]
+
+    def test_candidates_single_reading_when_other_is_invalid(self):
+        assert _scan_date_candidates("UBS, 12/25/2026") == [(date(2026, 12, 25),)]
+        assert _scan_date_candidates("UBS, 25/12/2026") == [(date(2026, 12, 25),)]
+
+    def test_candidates_equal_parts_is_one_reading(self):
+        assert _scan_date_candidates("x, 05/05/2026") == [(date(2026, 5, 5),)]
+
+    def test_invalid_numeric_date_skipped(self):
+        assert _scan_date_candidates("x, 31/31/2026") == []
+
+    def test_extract_dates_skips_ambiguous_keeps_unambiguous(self):
+        assert _extract_dates("a 10/07/2026 b 12/25/2026") == [date(2026, 12, 25)]
+
+    def test_stale_when_every_reading_is_stale(self):
+        # Oct 7 and Jul 10 are both > 30 days before 2026-12-16 (the ABEV/BofA case)
+        assert _has_only_stale_dates("BofA, 10/07/2026", date(2026, 12, 16))
+
+    def test_not_stale_when_one_reading_is_inside_window(self):
+        # Nov 12 (stale) or Dec 11 (fresh) at scan 2026-12-16: must pass through
+        assert not _has_only_stale_dates("x, 11/12/2026", date(2026, 12, 16))
+
+    def test_unambiguous_stale_numeric(self):
+        assert _has_only_stale_dates("x, 08/25/2026", date(2026, 12, 16))
+
+    def test_fresh_numeric_not_stale(self):
+        assert not _has_only_stale_dates("UBS, 12/10/2026", date(2026, 12, 16))
+
+    def test_future_only_when_every_reading_is_future(self):
+        assert _has_future_date("x, 12/25/2026", date(2026, 12, 16))
+        # Dec 10 (past) or Oct 12 (past): not future
+        assert not _has_future_date("x, 12/10/2026", date(2026, 12, 16))
+        # Dec 10 (future at scan Dec 5) or Oct 12 (past): ambiguous, not flagged
+        assert not _has_future_date("x, 12/10/2026", date(2026, 12, 5))
+
+    def test_beyond_horizon_uses_every_reading(self):
+        assert _has_future_date_beyond_horizon("x, 12/25/2026", date(2026, 9, 9), CALENDAR_MAX_HORIZON_DAYS)
+        assert not _has_future_date_beyond_horizon("x, 12/10/2026", date(2026, 12, 5), CALENDAR_MAX_HORIZON_DAYS)
+
+    def test_parse_response_discards_stale_numeric_warn(self):
+        llm = ("WARN: Analyst | BofA downgrade to underperform | BofA, 10/07/2026\n"
+               "WARN: Analyst | UBS cut target | UBS, 12/10/2026")
+        r = _parse_response(llm, "ABEV.BA", date(2026, 12, 16))
+        assert r.status == NewsCheckStatus.VERIFIED_WARNING
+        assert r.discarded_stale == 1
+        assert len(r.warnings) == 1 and "UBS" in r.warnings[0]
+
+    def test_parse_response_only_stale_numeric_is_clear(self):
+        r = _parse_response("WARN: Analyst | old | BofA, 10/07/2026", "ABEV.BA", date(2026, 12, 16))
+        assert (r.status, r.discarded_stale) == (NewsCheckStatus.VERIFIED_CLEAR, 1)

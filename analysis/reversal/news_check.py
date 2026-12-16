@@ -514,7 +514,7 @@ _MONTH_MAP = {
     "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
 }
 
-# Matches "September 26, 2026", "Sep 26 2026", "26 September 2026"
+# Matches "September 26, 2026", "Sep 26 2026", "26 September 2026", "2026-09-26", "09/26/2026"
 _DATE_PATTERN = re.compile(
     r'\b(?:'
     r'(january|february|march|april|may|june|july|august|september|october|november|december'
@@ -525,47 +525,76 @@ _DATE_PATTERN = re.compile(
     r'|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\w*'
     r'\s+(20\d{2})'                  # DD Month YYYY
     r'|(20\d{2})-(0[1-9]|1[0-2])-([0-2]\d|3[01])'  # YYYY-MM-DD
+    r'|(\d{1,2})/(\d{1,2})/(20\d{2})'                # NN/NN/YYYY (MM/DD or DD/MM, ambiguous)
     r')\b',
     re.IGNORECASE,
 )
 
 
-def _extract_dates(text: str) -> List[date]:
-    """Extract all parseable dates from *text*. Unparseable matches are silently skipped."""
-    results: List[date] = []
+def _scan_date_candidates(text: str) -> List[Tuple[date, ...]]:
+    """Every parseable date in *text*, each as a tuple of its possible readings.
+
+    Named-month and ISO dates have exactly one reading. A numeric ``NN/NN/YYYY`` date
+    has two when both parts are ≤ 12 and differ (MM/DD first, then DD/MM) and one when
+    only one reading is a real date (``10/25/2026``) or both parts are equal. Unparseable
+    matches are silently skipped.
+    """
+    results: List[Tuple[date, ...]] = []
     for m in _DATE_PATTERN.finditer(text):
         try:
             if m.group(1):  # Month DD YYYY
                 mon = _MONTH_MAP.get(m.group(1).lower()[:3])
                 if mon:
-                    results.append(date(int(m.group(3)), mon, int(m.group(2))))
+                    results.append((date(int(m.group(3)), mon, int(m.group(2))),))
             elif m.group(4):  # DD Month YYYY
                 mon = _MONTH_MAP.get(m.group(5).lower()[:3])
                 if mon:
-                    results.append(date(int(m.group(6)), mon, int(m.group(4))))
+                    results.append((date(int(m.group(6)), mon, int(m.group(4))),))
             elif m.group(7):  # YYYY-MM-DD
-                results.append(date(int(m.group(7)), int(m.group(8)), int(m.group(9))))
+                results.append((date(int(m.group(7)), int(m.group(8)), int(m.group(9))),))
+            elif m.group(10):  # NN/NN/YYYY
+                a, b, year = int(m.group(10)), int(m.group(11)), int(m.group(12))
+                readings: List[date] = []
+                for month, day in ((a, b), (b, a)):  # MM/DD, then DD/MM
+                    try:
+                        d = date(year, month, day)
+                    except ValueError:
+                        continue
+                    if d not in readings:
+                        readings.append(d)
+                if readings:
+                    results.append(tuple(readings))
         except ValueError:
             pass
     return results
 
 
+def _extract_dates(text: str) -> List[date]:
+    """Dates in *text* with a single reading. Ambiguous numeric dates (``10/07/2026``) are skipped.
+
+    Callers that decide to discard a finding use ``_scan_date_candidates`` instead, so an
+    ambiguous date never discards on one reading alone.
+    """
+    return [c[0] for c in _scan_date_candidates(text) if len(c) == 1]
+
+
 def _has_future_date(text: str, scan_date: date) -> bool:
-    """Return True if *text* contains any date strictly after scan_date."""
-    return any(d > scan_date for d in _extract_dates(text))
+    """Return True if *text* has a date that is after scan_date under every reading."""
+    return any(all(d > scan_date for d in c) for c in _scan_date_candidates(text))
 
 
 def _has_only_stale_dates(text: str, scan_date: date) -> bool:
     """Return True if *text* contains at least one date and ALL dates are outside the 30-day window.
 
-    A finding is stale when every date in it predates scan_date − 30 days.
-    A finding without any recognizable date is NOT stale — it passes through.
+    A finding is stale when every reading of every date in it predates scan_date − 30 days.
+    A finding without any recognizable date is NOT stale — it passes through. Neither is one
+    whose ambiguous numeric date (``11/12/2026``) is stale under only one of its readings.
     """
-    dates = _extract_dates(text)
-    if not dates:
+    cands = _scan_date_candidates(text)
+    if not cands:
         return False
     cutoff = scan_date - timedelta(days=30)
-    return all(d < cutoff for d in dates)
+    return all(all(d < cutoff for d in c) for c in cands)
 
 
 def _extract_warn_category(warn_line: str) -> str:
@@ -592,7 +621,8 @@ def _is_calendar_warn(warn_line: str) -> bool:
 
 def _has_future_date_beyond_horizon(text: str, scan_date: date, horizon_days: int) -> bool:
     """Return True if *text* contains a date strictly more than horizon_days after scan_date."""
-    return any(d > scan_date + timedelta(days=horizon_days) for d in _extract_dates(text))
+    limit = scan_date + timedelta(days=horizon_days)
+    return any(all(d > limit for d in c) for c in _scan_date_candidates(text))
 
 
 def _parse_response(llm_text: str, symbol: str, scan_date: date | None = None) -> NewsCheckResult:

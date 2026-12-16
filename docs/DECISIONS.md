@@ -2643,3 +2643,25 @@ Alcance medido sobre el corpus con `data_date` (25 señales y 123 near-misses): 
 **Archivos:** `analysis/reversal/reversal_scanner.py`, `analysis/accumulation/accumulation_scanner.py`, `tests/test_reversal_fundamentals_gate.py` (nuevo; 8 tests, 4 por scanner).
 
 **Estado:** Activa.
+
+
+## 60 — 2026-12-16: La guarda de ventana de 30 días del news check reconoce fechas numéricas `NN/NN/YYYY` (corrección de medición)
+
+**Contexto:** `_DATE_PATTERN` de `analysis/reversal/news_check.py` solo reconocía `Month DD, YYYY`, `DD Month YYYY` y `YYYY-MM-DD`. Un hallazgo cuya fecha venía como `10/07/2026` no tenía fechas reconocibles, y la regla "sin fecha reconocible no es stale" lo dejaba pasar como `[VERIFIED]`. Caso observado en la corrida del 2026-12-16: ABEV.BA mostró "Bank of America downgraded … BofA, 10/07/2026" (7-oct o 10-jul, ambos a más de 30 días de la fecha de scan) como advertencia vigente. Ese día el `news_status` de ABEV no cambió porque la advertencia de UBS (10-dic) sí estaba en ventana, pero en otro ticker el mismo defecto puede convertir un `verified_clear` en `verified_warning`. Es un input mal calculado, no un umbral.
+
+**Decisión:**
+1. **Se reconoce `NN/NN/YYYY`.** Si las dos partes son ≤ 12 y distintas, la fecha es ambigua (MM/DD o DD/MM) y se guardan las dos lecturas; si solo una es una fecha real (`10/25/2026`) o las partes son iguales, tiene una sola lectura; si ninguna lo es (`31/31/2026`), se ignora.
+2. **Las guardas fallan abiertas ante la ambigüedad.** Un hallazgo es stale solo si **todas** las lecturas de **todas** sus fechas son anteriores a `scan_date − 30 días`; es fecha futura (o futura más allá del horizonte de Calendar) solo si **todas** las lecturas lo son. Una fecha ambigua con una lectura dentro de ventana no descarta nada.
+3. **`_extract_dates` no cambia de contrato** para sus otros usos (`qualitative_dossier`): devuelve solo fechas de una lectura, así que una fecha numérica ambigua sigue siendo invisible ahí, igual que antes.
+4. **Sin cambio de umbrales, prompt ni versión del prompt.** La ventana sigue en 30 días y el caché de news (`news_prompt_version 2026-11-v1`) no se invalida.
+
+**Efecto:** solo se descartan antes (como stale) los hallazgos con fecha numérica inequívocamente vieja. No se puede medir el alcance histórico: `signals.jsonl` guarda `news_categories`, no el texto de los WARN. Las señales anteriores al 2026-12-16 con una advertencia numérica vieja pudieron quedar en `verified_warning` por error; no se reescriben.
+
+**Alternativas descartadas:**
+- *Asumir MM/DD (formato de EE.UU.):* un `11/12/2026` que en realidad es 11-dic se leería como 12-nov y se descartaría un hallazgo vigente; es el error más caro (pierde una advertencia).
+- *Pedirle al modelo un formato único en el prompt:* cambia `news_prompt_version`, invalida el caché y no garantiza el cumplimiento; se puede evaluar aparte.
+- *Persistir el texto de los WARN en `signals.jsonl`:* permitiría auditar el alcance histórico, pero es un cambio de esquema; queda como pendiente.
+
+**Archivos:** `analysis/reversal/news_check.py` (`_scan_date_candidates` nuevo; `_extract_dates`, `_has_future_date`, `_has_only_stale_dates`, `_has_future_date_beyond_horizon`), `tests/test_news_check.py` (clase `TestNumericDates`, 13 tests).
+
+**Estado:** Activa.
