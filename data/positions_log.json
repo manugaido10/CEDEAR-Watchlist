@@ -559,5 +559,27 @@
     "status": "open",
     "close_date": null,
     "close_reason": null
+  },
+  {
+    "symbol": "NMR.BA",
+    "source": "reversal",
+    "open_date": "2026-12-16",
+    "entry_price_ars": 14450.0,
+    "score_at_entry": 60.0,
+    "invalidation_at_entry_ars": 13963.69,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "ABEV.BA",
+    "source": "reversal",
+    "open_date": "2026-12-16",
+    "entry_price_ars": 13890.0,
+    "score_at_entry": 56.0,
+    "invalidation_at_entry_ars": 13011.85,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
   }
 ]
