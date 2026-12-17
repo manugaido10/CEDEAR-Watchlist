@@ -534,9 +534,9 @@
     "entry_price_ars": 52050.0,
     "score_at_entry": 73.0,
     "invalidation_at_entry_ars": 51133.18,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-12-17",
+    "close_reason": "stop"
   },
   {
     "symbol": "WFC.BA",
@@ -545,9 +545,9 @@
     "entry_price_ars": 26260.0,
     "score_at_entry": 70.0,
     "invalidation_at_entry_ars": 25767.51,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-12-17",
+    "close_reason": "stop"
   },
   {
     "symbol": "UGP.BA",
@@ -578,6 +578,17 @@
     "entry_price_ars": 13890.0,
     "score_at_entry": 56.0,
     "invalidation_at_entry_ars": 13011.85,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "AEM.BA",
+    "source": "reversal",
+    "open_date": "2026-12-17",
+    "entry_price_ars": 48140.0,
+    "score_at_entry": 73.0,
+    "invalidation_at_entry_ars": 47335.57,
     "status": "open",
     "close_date": null,
     "close_reason": null
