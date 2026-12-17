@@ -2816,3 +2816,31 @@ Coincide con los campos ya registrados (`ma200_dist_pct_usd_implied` = −0,1016
 **Archivos:** nuevos `analysis/reversal/criteria_version.py`, `tests/test_criteria_version.py` (18 tests); modificados `analysis/reversal/signal_registry.py`, `analysis/reversal/near_miss_tracker.py`, `analysis/query.py`, `scripts/outcomes_v2_report.py`, `docs/PRECOMMIT_CHECKLIST.md`. Archivos de tracking sin cambios (md5 verificado).
 
 **Estado:** Activa. Siguiente paso: preregistro de hipótesis (F2), sobre la versión vigente.
+
+
+## 66 — 2026-12-17: Preregistro de hipótesis del scanner de reversiones (H1 selloff en USD, H2 tipo de soporte), con regla de lectura fija y adopción como supresión
+
+**Contexto:** el scanner pierde (corpus limpio dedup: S3 neto −0.647 R/fecha ± 0.298, 43 filas / 21 fechas, diciembre 9/9 stops). Los cortes que sugieren dónde falla (selloff en USD, tipo de soporte, `vol_ratio_clean`, news) salieron de explorar unos 15 cortes sobre esas 43 filas. Actuar sobre ellos sería sobreajustar. Hacía falta fijar de antemano qué se mide y qué resultado cambia un criterio, con `criteria_version` (#65) como base.
+
+**Decisión:** protocolo completo en `docs/PREREGISTRO_REVERSALES.md`, congelado desde este commit. Resumen:
+1. **Inicio:** `scan_date ≥ 2026-12-18`, solo con datos nuevos. El corpus actual queda para priorizar.
+2. **Primarias:** H1 (`fx_context.pct_change_usd_implied_5d` ≤ −0.05 rinde más que > −0.05) y H2 (`support_type` MA200 rinde más que swing_low).
+3. **Métrica:** R S3 neto por fila (sin entrada = 0R), dedup por `_is_exposure_duplicate`, Δ entre buckets con EE agrupado por `scan_date` (CR1).
+4. **Regla:** α familiar 0.05 unilateral (Bonferroni, 0.025 por hipótesis); dos miradas con n ≥ 40 y n ≥ 80 por bucket, umbral Pocock z\* = 2.178. En la mirada 1, el signo contrario refuta. Entre miradas no se miran Δ ni z.
+5. **Potencia** (SD 1.76R por fila): 0.84 si Δ = 1.0R, 0.65 si 0.8R, 0.30 si 0.5R. El diseño solo detecta efectos grandes, y se acepta así. Mirada 1 estimada hacia junio de 2027.
+6. **Secundarias, solo descriptivas:** H3 (`vol_ratio_clean`; bucket ≥ 0.8 ≈ 12 % y confundido con diciembre), H4 (news `verified_warning`; depende de #62 y el bucket de comparación es minoritario), H1×H2.
+7. **Adopción:** una hipótesis confirmada se implementa como **supresión** (`tradeable=False` + contrafactual, como #41/#56), con versión de criterios nueva y de a un filtro por vez.
+8. **Enmienda a #49:** con un filtro adoptado, el punto de decisión cuenta las filas de la versión nueva más las del período del preregistro que el filtro habría dejado pasar. Es válido porque el filtro solo restringe y sus atributos quedaron registrados al momento del scan. Las filas anteriores al inicio del preregistro no cuentan.
+9. **Revisión de factibilidad** el 2027-03-31: solo el ritmo de acumulación, sin R por bucket.
+
+**Alternativas descartadas:**
+- *Aplicar ya H1 como filtro (opción B):* parte el corpus con una hipótesis elegida entre ~15 cortes sobre 43 filas; el efecto observado está inflado por la selección.
+- *Cuatro primarias (H1–H4):* H3 y H4 no llegan a n = 40 por bucket en años, y sumarlas solo endurece el umbral de H1 y H2.
+- *Una sola mirada con n = 80:* más potencia por mirada, pero un año sin poder cerrar un efecto grande ni refutar uno con el signo contrario.
+- *α más laxo (0.10 familiar):* más potencia a cambio de adoptar filtros falsos, que es justo lo que se quiere evitar.
+- *Agregar flags de hipótesis a los registros:* H1 y H2 se derivan de campos ya registrados al momento del scan; un flag duplicaría el dato.
+- *Usar near-misses para confirmar:* `near_miss_outcomes` es v1 (stop por mínima) y no tiene `fx_context`.
+
+**Archivos:** nuevo `docs/PREREGISTRO_REVERSALES.md`. La implementación del cálculo (módulo de hipótesis y sección del reporte, con tests que fijan las definiciones) es F3.
+
+**Estado:** Activa. Preregistro congelado. Pendiente: F3 (implementación), F4 (priorización con near-misses), F5 (diagnóstico del stop y del costo).
