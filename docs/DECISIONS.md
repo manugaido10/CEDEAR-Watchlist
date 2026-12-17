@@ -2773,3 +2773,46 @@ Coincide con los campos ya registrados (`ma200_dist_pct_usd_implied` = −0,1016
 *Alternativas descartadas:* actuar ahora sobre el corte de soporte o de selloff (sobreajuste sobre n chico, ver el preregistro); dedup por símbolo + ventana de 14 días (otro criterio que el del punto de decisión).
 
 **Estado:** Activa (solo registro). Criterio de dedup definido. La evaluación pasa al preregistro.
+
+
+## 65 — 2026-12-17: `criteria_version` en señales y near-misses, con historia derivada por fecha (prerrequisito del preregistro de hipótesis)
+
+**Contexto:** el scanner viene perdiendo (corpus limpio deduplicado al 2026-12-17: S3 neto −0.647 R/fecha ± 0.298, 43 filas / 21 fechas) y el objetivo es ajustar criterios sin sobreajustar sobre n chico. Para eso hay que poder separar los resultados por el conjunto de reglas que los produjo. Hoy no se puede: el criterio cambió dentro del corpus limpio sin quedar marcado en los registros. Eso pasó con el gate de ex-dividendo (#41), el veto del dossier (#56) y el criterio 6 activado (#59). Las únicas versiones registradas eran `news_prompt_version`, `DOSSIER_VERSION` y `schema_version`, y ninguna dice qué filtro estaba vigente.
+
+**Decisión:**
+1. **Módulo `analysis/reversal/criteria_version.py`** con `CRITERIA_VERSION` (vigente) y `CRITERIA_HISTORY` (versión, primera `scan_date`, decisiones, resumen). La versión sube **solo** cuando cambia la selección: gates, umbrales, score, tope de publicación, supresión o veto. Las correcciones de medición, la instrumentación y los cambios del reporte no la suben.
+2. **Historia**, con cada corte en la primera corrida posterior al commit (se comparó la hora del commit con la del auto-commit de tracking):
+
+   | Versión | Desde `scan_date` | Cambio |
+   |---|---|---|
+   | `rev-0` | — | anterior al corpus limpio (varios cambios, sin desagregar) |
+   | `rev-1` | 2026-09-11 | base del corpus limpio; sin gate de ex-dividendo, criterio 6 inerte |
+   | `rev-2` | 2026-11-27 | gate de ex-dividendo (#40/#41; commit 2b98842 del 11-25 a las 13:37, posterior a la corrida del 11-25) |
+   | `rev-3` | 2026-12-15 | veto del dossier por banderas duras (#56; la re-corrida de las 10:25 ya lo usó); criterio 6 todavía inerte |
+   | `rev-4` | 2026-12-16 | criterio 6 activo (#59; 5bd6325, 12-15 11:49). El gate STALE (#57) cae en el mismo corte y es corrección de integridad, no de criterio |
+
+3. **Registro:** cada señal y cada near-miss nueva lleva `criteria_version`. Los registros históricos **no se reescriben** (los JSONL son append-only). Los lectores derivan la versión con `criteria_version_of(record)`: el valor guardado si existe, y si no, el que corresponde a la `scan_date`. `outcomes_v2.jsonl` no cambia de esquema: hereda la versión de la señal por (`scan_date`, `symbol`).
+4. **Near-misses:** llevan la misma versión del scanner. La pertenencia a near-miss depende solo de los gates del scan: #41, #56 y #59 no la afectan (#59 lo documenta). La versión dice qué reglas regían, no que cada una pudiera afectar el registro.
+5. **Tripwire:** `CRITERIA_FINGERPRINT` fija un hash de las constantes de selección con nombre: umbrales del scanner, liquidez, supresión y los umbrales del dossier que alimentan el veto (no los del veredicto informativo). Si cambia una, falla `test_fingerprint_tripwire`. No cubre lógica ni constantes en línea (pesos del score, `opportunities[:5]`): para eso se agregó un ítem a `PRECOMMIT_CHECKLIST.md`.
+6. **Consulta:** macro DuckDB `criteria_version_for(scan_date)` en `analysis/query.py`, generada desde `CRITERIA_HISTORY` (Python y SQL no pueden divergir; hay un test). El reporte `outcomes_v2_report.py` agrega la sección "Versiones de criterios" sobre las filas del punto de decisión. Es descriptiva.
+
+**Resultado** (S3, deduplicado, sin entrada = 0R, filas del punto de decisión):
+
+| Versión | filas | fechas | R/fila | neto/fila | neto/fecha ± EE |
+|---|---|---|---|---|---|
+| `rev-0` (total) | 35 | 19 | +0.387 | +0.076 | +0.180 ± 0.356 |
+| `rev-1` | 30 | 13 | −0.125 | −0.427 | −0.283 ± 0.390 |
+| `rev-2` | 12 | 7 | −0.927 | −1.283 | −1.357 ± 0.443 |
+| `rev-3` | 1 | 1 | +0.218 | −0.407 | — |
+
+`rev-1` coincide exactamente con el punto de decisión de #49 al 2026-11-30, que es un control de que el corte está bien puesto. **No se lee `rev-2` como efecto del gate de ex-dividendo:** las versiones se confunden con el período (`rev-2` es casi todo diciembre, 9/9 stops), y el gate suprimió solo 2 señales. Conteo de registros por versión: señales 59 / 40 / 18 / 4 / 6; near-misses 250 / 202 / 87 / 24 / 63.
+
+**Alternativas descartadas:**
+- *Backfill de `criteria_version` en los JSONL existentes:* reescribe archivos append-only para guardar un dato que se deriva sin ambigüedad de la `scan_date`.
+- *Fingerprint del código fuente (hash de las funciones de scoring):* salta con cualquier refactor y termina ignorado.
+- *Versión semántica o fecha como versión:* `rev-N` es más corto en los reportes y la fecha ya está en `CRITERIA_HISTORY`.
+- *Agregar el campo a `outcomes_v2.jsonl`:* cambio de esquema sin necesidad; la unión por clave alcanza.
+
+**Archivos:** nuevos `analysis/reversal/criteria_version.py`, `tests/test_criteria_version.py` (18 tests); modificados `analysis/reversal/signal_registry.py`, `analysis/reversal/near_miss_tracker.py`, `analysis/query.py`, `scripts/outcomes_v2_report.py`, `docs/PRECOMMIT_CHECKLIST.md`. Archivos de tracking sin cambios (md5 verificado).
+
+**Estado:** Activa. Siguiente paso: preregistro de hipótesis (F2), sobre la versión vigente.

@@ -60,6 +60,19 @@ fires on evidence. Estimated amounts (ex_div_source =
     WHERE NOT is_div_contaminated(ex_div_yield_pct, stop_dist_pct, ex_div_stale)
 
 ────────────────────────────────────────────────────────────────────────────────
+CRITERIA VERSION — criteria_version_for(scan_date)   (Decision #65)
+────────────────────────────────────────────────────────────────────────────────
+signals and near_misses written after #65 carry criteria_version (the selection
+rules in force). Older rows lack it; criteria_version_for(scan_date) derives it
+from CRITERIA_HISTORY (analysis/reversal/criteria_version.py), generated here so
+both stay in sync. Once the column exists in a file, prefer the stored value:
+
+    COALESCE(criteria_version, criteria_version_for(scan_date))
+
+Until the first post-#65 row is written the column does not exist in the view;
+use criteria_version_for(scan_date) alone.
+
+────────────────────────────────────────────────────────────────────────────────
 ARRAY COLUMNS
 ────────────────────────────────────────────────────────────────────────────────
 catalysts (signals):             VARCHAR[]
@@ -152,6 +165,17 @@ _DEDUP_PRICE_THRESHOLD = 0.03
 
 # ── Connection factory ────────────────────────────────────────────────────────
 
+def _criteria_version_macro_sql() -> str:
+    from analysis.reversal.criteria_version import CRITERIA_HISTORY
+
+    whens = " ".join(
+        f"WHEN CAST(scan_date AS VARCHAR) >= '{v.first_scan_date}' THEN '{v.version}'"
+        for v in reversed(CRITERIA_HISTORY[1:])
+    )
+    return (f"CREATE MACRO criteria_version_for(scan_date) AS "
+            f"(CASE {whens} ELSE '{CRITERIA_HISTORY[0].version}' END)")
+
+
 def get_connection() -> duckdb.DuckDBPyConnection:
     """Return an in-memory DuckDB connection with all views and dedup views registered.
 
@@ -192,6 +216,10 @@ def get_connection() -> duckdb.DuckDBPyConnection:
         "(COALESCE(ex_div_yield >= stop_dist, FALSE) "
         "AND COALESCE(ex_div_stale, FALSE) = FALSE)"
     )
+
+    # ── Criteria-version macro (Decision #65) ─────────────────────────────────
+    # Generated from CRITERIA_HISTORY so SQL and Python derive the same version.
+    conn.execute(_criteria_version_macro_sql())
 
     # ── Dedup view: published signals ─────────────────────────────────────────
     # Returns (scan_date, symbol) pairs that are exposure duplicates, replicating

@@ -39,6 +39,9 @@ row is also recomputed from the price cache and the rows that differ are counted
 can leave a row pending where S1/S2 resolved: the comparison uses the COMMON sample
 (rows with R under all three) and says how many rows were left out.
 
+Criteria versions (Decision #65): the decision-point rows split by the selection
+rules in force (stored `criteria_version`, else derived from scan_date). Descriptive.
+
 Usage:
     python -m scripts.outcomes_v2_report [--since YYYY-MM-DD]
 """
@@ -53,6 +56,7 @@ from pathlib import Path
 
 import numpy as np
 
+from analysis.reversal.criteria_version import CRITERIA_HISTORY, criteria_version_of
 from analysis.reversal.outcome_tracker import _is_exposure_duplicate
 from analysis.reversal.outcomes_v2 import (
     RESOLVED_STATES, S3_FIELDS, ST_ERROR, ST_NO_ENTRY, ST_NOT_INSTRUMENTED, ST_PENDING, ROUND_TRIP_COST,
@@ -174,6 +178,34 @@ def decision_point(records, since, dup_keys):
     g = aggregate_by_date((r["scan_date"], _row_r(r, "S3", net=True))
                           for r in decision_point_rows(records, since, dup_keys))
     return {**g, "met": g["n_dates"] >= DECISION_POINT_DATES and g["mean_per_date"] > 0}
+
+
+def version_rows(records, since, dup_keys, signals):
+    """{criteria_version: rows} over the decision-point rows (Decision #65). The
+    version is the signal's stored `criteria_version`, else derived from scan_date."""
+    sig = {(s["scan_date"], s["symbol"]): s for s in signals}
+    out = {}
+    for r in decision_point_rows(records, since, dup_keys):
+        v = criteria_version_of(sig.get((r["scan_date"], r["symbol"])) or r)
+        out.setdefault(v, []).append(r)
+    return out
+
+
+def print_version_view(label, records, since, dup_keys, signals):
+    """S3 by criteria version (deduplicated, measured rows). Descriptive only: each
+    version has few dates, and versions differ in period as well as in rules."""
+    order = {v.version: i for i, v in enumerate(CRITERIA_HISTORY)}
+    by = version_rows(records, since, dup_keys, signals)
+    print(f"\n  [{label}] por versión de criterios (S3, dedup, sin entrada = 0R; descriptivo)")
+    print(f"    {'versión':<9}{'filas':>6}{'fechas':>7}{'R/fila':>8}{'neto/fila':>10}"
+          f"{'neto/fecha':>11}{'EE':>7}   desde")
+    first = {v.version: v.first_scan_date for v in CRITERIA_HISTORY}
+    for v in sorted(by, key=lambda k: order.get(k, len(order))):
+        rs = by[v]
+        gn = aggregate_by_date((r["scan_date"], _row_r(r, "S3", net=True)) for r in rs)
+        print(f"    {v:<9}{len(rs):>6}{gn['n_dates']:>7}{_fmt(_mean(_row_r(r, 'S3') for r in rs), 8)}"
+              f"{_fmt(gn['mean_per_row'], 10)}{_fmt(gn['mean_per_date'], 11)}{_fmt(gn['se_per_date'], 7)}"
+              f"   {first.get(v, '?')}")
 
 
 def print_transitions(rows):
@@ -346,6 +378,11 @@ def main(argv=None) -> int:
         for label, keep in ((f"CORPUS LIMPIO (scan_date >= {since})", lambda r: r["date"] >= since),
                             ("TOTAL", lambda r: True)):
             print_models(label, [r for r in mrows if keep(r)], dup_keys)
+
+    if p.exists():
+        print(f"\n══ VERSIONES DE CRITERIOS (DECISIONS #65) ══")
+        print_version_view(f"CORPUS LIMPIO (scan_date >= {since})", recs, since, dup_keys, signals)
+        print_version_view("TOTAL", recs, "0000-01-01", dup_keys, signals)
 
     dp = decision_point(recs, since, dup_keys)
     raw = decision_point(recs, since, set())

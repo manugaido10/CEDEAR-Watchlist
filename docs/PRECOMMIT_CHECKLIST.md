@@ -134,6 +134,18 @@ Después de correr los checks, presentar una tabla con el resultado de cada nive
 - **Semanalmente en producción**: correr el pipeline completo sin --sample y
   revisar que el ranking tiene sentido con el mercado actual
 
+## Versión de criterios del scanner de reversiones (DECISIONS #65)
+
+Aplicar cuando el cambio toca un gate, un umbral, el score, el tope de publicación, la supresión o el veto: todo lo que cambia **qué** se publica o si es operable.
+
+- [ ] Si cambia la selección: entrada nueva en `CRITERIA_HISTORY` (`analysis/reversal/criteria_version.py`) con la primera `scan_date` en que aplica, `CRITERIA_FINGERPRINT` re-fijado y una entrada en `docs/DECISIONS.md`.
+- [ ] Si solo cambia la medición (cómo se calcula o registra un campo), la instrumentación o el reporte: **no** se sube la versión.
+- [ ] `test_fingerprint_tripwire` pasa. Si falla, se sube la versión o se re-fija el fingerprint explicando en el commit por qué la selección no cambia.
+
+**Límite del tripwire:** no cubre cambios de lógica ni constantes escritas en línea (pesos del score, `opportunities[:5]`). Esos casos dependen de este ítem.
+
+---
+
 ## Adaptación para el módulo de reversiones (run_reversals.py)
 
 `FEATURE_VALIDATION.md` ya está calibrado para reversiones (Niveles A/B/C con comandos de `run_reversals.py`).

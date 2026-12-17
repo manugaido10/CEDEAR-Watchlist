@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from analysis.reversal.criteria_version import CRITERIA_VERSION
 from analysis.reversal.instrumentation import PriceInstrumentation
 from analysis.reversal.news_check import NEWS_RECORD_KEYS, empty_news_record
 from data.dividends import ExDividendResult
@@ -147,6 +148,9 @@ def record_signals(
             # a counterfactual outcome (Decision #45), never a pending/win-rate slot.
             "outcome_status": "pending" if bool(getattr(opp, "tradeable", True)) else "suppressed",
             "tradeable": bool(getattr(opp, "tradeable", True)),
+            # Decision #65: selection rules in force; historical rows derive it
+            # from scan_date (criteria_version.criteria_version_of).
+            "criteria_version": CRITERIA_VERSION,
         }
         adv_ars = getattr(opp, "adv_ars", None)
         if adv_ars is not None:

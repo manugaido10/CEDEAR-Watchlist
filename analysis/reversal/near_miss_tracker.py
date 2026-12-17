@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from analysis.reversal.criteria_version import CRITERIA_VERSION
 from analysis.reversal.instrumentation import PriceInstrumentation
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,9 @@ def _append_record(
         "nearest_support": r.nearest_support,
         "support_type": r.support_type,
         "invalidation_level_ars": r.invalidation_level_ars,
+        # Decision #65: scanner rules in force (near-miss membership depends only
+        # on the scan gates; see criteria_version module docstring).
+        "criteria_version": CRITERIA_VERSION,
     }
     payload.update((r.instrumentation or PriceInstrumentation()).to_record())
     if enrichment is not None:
