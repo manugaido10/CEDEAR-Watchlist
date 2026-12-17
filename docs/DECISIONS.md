@@ -2683,3 +2683,74 @@ Alcance medido sobre el corpus con `data_date` (25 señales y 123 near-misses): 
 **Archivos:** `analysis/reversal/news_check.py` (`NEWS_RECORD_KEYS`, `NewsCheckResult.warn_lines`, `to_record`, `_parse_response`), `tests/test_news_evidence.py` (`TestWarnLines`; conteo de keys 12 → 13).
 
 **Estado:** Activa.
+
+
+## 62 — 2026-12-17: El news check marca `[VERIFIED]` sin exigir citas, y el tope de 2 WARN descarta por orden de respuesta, no por fecha (corrección de medición propuesta)
+
+**Contexto:** revisión post-corrida del 2026-12-17 (AEM.BA, `signals.jsonl`). Dos hallazgos en `analysis/reversal/news_check.py`:
+1. **`[VERIFIED]` no implica evidencia.** La etiqueta se asigna a toda línea `WARN:` que sobrevive las guardas de fecha (#60); no se mira `citations`. AEM.BA tuvo `news_web_search_requests = 1` y `news_citations = []`, y aun así publicó dos advertencias `[VERIFIED]`: "guidance … lower third quarter gold production … December 4, 2026" y "BofA lowered price target … $210 from $233". No se pudo corroborar el titular del 4-dic (los resultados de una búsqueda propia no tenían cobertura de diciembre 2026; es una limitación de la herramienta, no una refutación). Que un resultado de Q3 aparezca fechado en diciembre es sospechoso. ABEV.BA, en cambio, sí tuvo citas.
+2. **El tope `NEWS_REVERSAL_MAX_WARNINGS = 2` conserva las dos primeras líneas válidas en el orden en que las emitió el modelo**, sin ordenar por fecha ni relevancia. En AEM.BA quedaron `truncated` tres líneas: Freedom Broker baja a Hold (~25-nov), National Bank baja el target (11-dic) y Argus baja el target (16-dic). Las dos `kept` son de ~1-4-dic. Las más recientes quedaron fuera del reporte. En ABEV.BA se truncó una línea `Calendar | Ex-dividend date December 18, 2026 | Ambev SEC Filing` (ver #63).
+
+**Decisión (propuesta):**
+1. **Exigir grounding para publicar `[VERIFIED]`:** una línea WARN es `[VERIFIED]` solo si hay al menos una cita (`news_citations` no vacío) en la respuesta; si no, se publica como `[UNVERIFIED-SOURCE]` (texto exacto a definir) y no cuenta para `verified_warning`. Es la misma regla de grounding que ya usa el dossier cualitativo (#58). Pendiente de confirmar si el cruce es por URL o por presencia de citas.
+2. **Ordenar antes de truncar:** las líneas que sobreviven las guardas se ordenan por fecha descendente (la más reciente primero; sin fecha reconocible al final) y recién después se aplica el tope de 2. `news_warn_lines` (#61) sigue registrando todas, con su `outcome`.
+3. **Sin cambio de umbrales ni de `NEWS_REVERSAL_MAX_WARNINGS`.** Sin cambio de prompt, así que el caché no se invalida.
+
+**Efecto esperado:** menos advertencias sin respaldo y más peso a lo reciente. No hay alcance histórico medible con certeza: `news_warn_lines` solo existe desde 2026-12-16 (#61) y las citas se guardan desde #39. Antes de implementar, medir con `news_warn_lines` cuántas señales tienen `verified_warning` con `news_citations` vacío.
+
+**Alternativas descartadas:**
+- *Subir `NEWS_REVERSAL_MAX_WARNINGS`:* ensancha el reporte sin resolver el criterio de orden ni el grounding.
+- *Pedirle al modelo que ordene en el prompt:* cambia `news_prompt_version`, invalida el caché y no es verificable; se prefiere hacerlo en código, como ya se hace con el tope (#24).
+
+**Archivos (a tocar al implementar):** `analysis/reversal/news_check.py` (`_parse_response`, formato de `warnings`), `tests/test_news_check.py`, `tests/test_news_evidence.py`.
+
+**Estado:** Propuesta. Sin implementar.
+
+
+## 63 — 2026-12-17: La estimación de ex-dividendo `yfinance_last_dividend_estimate` es una cota inferior, no un monto (registro y regla de lectura; sin cambio de código)
+
+**Contexto:** ABEV.BA, `signals.jsonl` del 2026-12-17: `ex_div_date = 2026-12-21`, `ex_div_amount = 0.014`, `ex_div_yield_pct = 0.0053`, `ex_div_source = yfinance_last_dividend_estimate`. Según el diseño de `data/dividends.py`, Yahoo solo publica el monto próximo después de la ex-date, y mientras tanto se usa `lastDividendValue`. En este caso `lastDividendValue = 0.014` es el pago del 23-sep (el historial del último año tiene solo 0.009 el 24-jun y 0.014 el 23-sep). Los mismos datos de Yahoo muestran `dividendRate = 0.14` y `trailingAnnualDividendRate = 0.269`, es decir que el monto real de una ronda puede ser un múltiplo del último pago. La prensa financiera de Brasil reporta una ronda de R$ 6,4 mil millones (JCP R$ 0,2270 + dividendos R$ 0,1881 por acción; data-com 17-dic, ex B3 18-dic, pago 30-dic, corte de ADR 21-dic). Son fuentes de prensa, no el fato relevante de la CVM. Con un cierre del ADR de US$ 2,64, el yield real probablemente sea varias veces el 0,53% registrado; no se calculó con cotización cambiaria.
+
+**Además hay un conflicto de fechas sin resolver:** Yahoo (UTC, #52) da 21-dic y una línea del news check citando el filing de Ambev da 18-dic (la fecha de B3). La fecha efectiva del CEDEAR en BYMA no está confirmada.
+
+**Decisión:**
+1. **No se cambia `data/dividends.py`, ni la fuente, ni el gate** de "no operable: ex-dividendo" (#40/#41). Es el comportamiento diseñado; el campo `ex_div_source` ya distingue la estimación.
+2. **Regla de lectura en análisis:** todo `ex_div_yield_pct` con `ex_div_source = yfinance_last_dividend_estimate` se interpreta como **cota inferior**. En `analysis/query.py` y en las revisiones de calibración no se usa para concluir "no contaminada" (yield < `stop_dist_pct`); solo puede confirmar "contaminada" si ya supera el stop.
+3. **Registrar el caso ABEV.BA 2026-12-17** como evidencia: la estimación subestima rondas extraordinarias de JCP/dividendos.
+4. **Pendiente (sin decidir):** si se agrega una fuente de monto declarado (CVM / RI de Ambev) o un campo aditivo que marque la estimación como `is_estimate` / `is_lower_bound`. Se decide tras revisar cuántas señales usan la estimación y cuántas veces subestimó con datos posteriores a la ex-date (yfinance publica el monto real después).
+
+**Efecto:** ninguno en el scanner. Evita que una calibración futura trate el 0,53% de ABEV como dato.
+
+**Alternativas descartadas:**
+- *Reemplazar la estimación por `dividendRate / 4` o el rate anual:* también es una estimación y puede equivocarse en sentido contrario; cambia el significado del campo.
+- *Apagar el yield cuando la fuente es estimación:* pierde la señal en los casos en que el último dividendo sí es representativo.
+
+**Archivos:** ninguno (solo documentación). Referencias: `data/dividends.py` (`SOURCE_YFINANCE_ESTIMATE`), `analysis/query.py`.
+
+**Estado:** Activa (regla de lectura). Pendiente: fuente alternativa de monto y confirmación de la fecha efectiva del CEDEAR.
+
+
+## 64 — 2026-12-17: El catalizador y soporte MA200 se mide en ARS y se confunde con la depreciación del peso (registro; evaluación diferida a n ≥ 40 deduplicado)
+
+**Contexto:** las dos señales de la corrida del 2026-12-17 tienen como único catalizador `MA200 bounce/proximity`, que además es el soporte (redundante). Medido con las barras del caché y el CCL histórico, la distancia al MA200 en ARS y en USD-implícito no coinciden:
+
+| | MA200 en ARS | MA200 USD-implícito |
+|---|---|---|
+| AEM.BA | +0,17% | −10,17% |
+| ABEV.BA | −1,30% | −11,40% |
+
+Coincide con los campos ya registrados (`ma200_dist_pct_usd_implied` = −0,1016 y −0,1139). En AEM.BA el precio cayó 11% en 5 ruedas en ARS (10,7% en USD) y el soporte MA200 en ARS (48.056) se mantiene casi plano porque el CCL subió ~3,8% en 20 días. El "soporte" en pesos refleja en buena parte la depreciación del peso y no una zona de demanda del subyacente.
+
+**Decisión:**
+1. **No se cambia ningún criterio, gate, umbral ni score.** Es un hallazgo de interpretación, no un input mal calculado: el MA200 en ARS es lo que opera el inversor. La regla "registrar ahora, decidir después" aplica.
+2. **Registrar** en cada señal el par (`ma200_dist_pct`, `ma200_dist_pct_usd_implied`), que ya está en `signals.jsonl`. No hace falta instrumentación nueva.
+3. **Pregunta a responder cuando haya muestra:** ¿el R medio difiere entre señales con soporte MA200 confirmado en USD (|dist USD| pequeña) y las que solo lo tienen en ARS? Se parte por bucket de `ma200_dist_pct_usd_implied`, con piso n ≥ 40 **por bucket**.
+4. **Precondición sin cumplir:** n ≥ 40 deduplicado. Al 2026-12-17, `outcomes_v2` tiene 55 resueltas post-fix (2026-09-11) y 4 son `no_entry_gap`. Con una ventana de 14 días por símbolo quedan 38; el log de la corrida informa 45 con otro criterio. **Falta definir el criterio de deduplicación** (símbolo + ventana, o scale-in como repetición) antes de usar cualquiera de las dos cifras.
+
+**Alternativas descartadas:**
+- *Pasar el catalizador MA200 a USD-implícito:* cambia lo que se considera señal sin muestra y sin saber si el soporte en USD discrimina mejor.
+- *Descartar señales con |dist USD| > X:* es un umbral nuevo sin calibración.
+
+**Archivos:** ninguno (solo documentación).
+
+**Estado:** Activa (solo registro). Evaluación pendiente: n ≥ 40 deduplicado y criterio de dedup definido.
