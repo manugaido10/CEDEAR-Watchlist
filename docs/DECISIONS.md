@@ -2753,4 +2753,23 @@ Coincide con los campos ya registrados (`ma200_dist_pct_usd_implied` = −0,1016
 
 **Archivos:** ninguno (solo documentación).
 
-**Estado:** Activa (solo registro). Evaluación pendiente: n ≥ 40 deduplicado y criterio de dedup definido.
+**Addendum 2026-12-17 — corrección del hallazgo y criterio de deduplicación.**
+
+*Contexto:* cruce exploratorio de `outcomes_v2` (S3, neto de comisión, sin entrada = 0R) con `signals.jsonl` por (`scan_date`, `symbol`) sobre el corpus limpio deduplicado: 43 filas, 21 fechas. Media por fila con EE agrupado por fecha.
+
+| Corte | n | fechas | R bruto | R neto ± EE | stops |
+|---|---|---|---|---|---|
+| `support_type` = MA200 | 19 | 14 | +0.33 | −0.09 ± 0.49 | 10 |
+| `support_type` = swing_low | 21 | 15 | −0.77 | −1.04 ± 0.37 | 15 |
+| `support_type` = MA50 | 3 | 3 | −1.55 | −1.73 ± 0.87 | 2 |
+| USD-implícito 5d ≤ −5 % | 19 | 13 | +0.20 | −0.15 ± 0.47 | 9 |
+| USD-implícito 5d > −5 % | 20 | 14 | −0.94 | −1.25 ± 0.28 | 16 |
+
+1. **El dato contradice la sospecha de esta entrada.** Las señales con soporte MA200 rinden mejor que las de swing_low, no peor. La sospecha de que "el soporte MA200 en ARS es depreciación del peso" no se sostiene como explicación de las pérdidas en esta muestra. Ojo: es un corte exploratorio (uno de ~15 sobre 43 filas) y las diferencias están dentro de 2 EE. No es evidencia a favor de MA200; solo invalida la lectura negativa.
+2. **Se solapa con el selloff en USD.** De las 19 señales con caída ≤ −5 % en USD, 12 tienen soporte MA200; de las 20 restantes, solo 6. Dentro de cada grupo de selloff, MA200 sigue rindiendo más que swing_low (≤ −5 %: +0.94 contra −0.57 bruto; > −5 %: −0.61 contra −1.16). Con n de 5 a 13 por celda no se pueden separar los dos efectos.
+3. **Criterio de deduplicación (cierra el punto 4):** se usa `outcome_tracker._is_exposure_duplicate`, el mismo que el reporte de `outcomes_v2` y el punto de decisión de #49. Al 2026-12-17 deja 43 filas medidas en S3 en el corpus limpio, sobre 55 registros. Las cifras de 38 y 45 del punto 4 quedan descartadas.
+4. **La pregunta del punto 3 pasa al preregistro** de hipótesis (H1 selloff en USD, H2 tipo de soporte), y se evalúa solo con señales posteriores a su commit. El corpus actual queda para priorizar, no para confirmar.
+
+*Alternativas descartadas:* actuar ahora sobre el corte de soporte o de selloff (sobreajuste sobre n chico, ver el preregistro); dedup por símbolo + ventana de 14 días (otro criterio que el del punto de decisión).
+
+**Estado:** Activa (solo registro). Criterio de dedup definido. La evaluación pasa al preregistro.
