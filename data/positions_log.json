@@ -556,9 +556,9 @@
     "entry_price_ars": 9340.0,
     "score_at_entry": 63.0,
     "invalidation_at_entry_ars": 8928.85,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-12-18",
+    "close_reason": "target"
   },
   {
     "symbol": "NMR.BA",
@@ -589,6 +589,17 @@
     "entry_price_ars": 48140.0,
     "score_at_entry": 73.0,
     "invalidation_at_entry_ars": 47335.57,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "WEGE3.BA",
+    "source": "reversal",
+    "open_date": "2026-12-18",
+    "entry_price_ars": 14440.0,
+    "score_at_entry": 56.0,
+    "invalidation_at_entry_ars": 13760.45,
     "status": "open",
     "close_date": null,
     "close_reason": null
