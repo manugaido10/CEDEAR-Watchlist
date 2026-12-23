@@ -4,7 +4,7 @@
 > **No modifica ningún gate ni umbral del sistema.** Los criterios siguen siendo los de `CRITERIOS_INVERSION.md`.
 > Si en algún momento esta lista pasa a influir en el código (ej. un `focus_list.yaml` que ajuste score), eso es cambio de criterio y requiere entrada en `DECISIONS.md`.
 >
-> Creado: 2026-11-06 · Última actualización: 2026-12-15 (segundo bloque de puntajes; el bloque C de oro sale por G0) · Vigencia: hasta 2027-02-28 · Próxima revisión: mensual (primer viernes de cada mes)
+> Creado: 2026-11-06 · Última actualización: 2026-12-23 (fila de aseguradoras y PBM en el mapa de impacto, sin puntajes nuevos) · Anterior: 2026-12-15 (segundo bloque de puntajes; el bloque C de oro sale por G0) · Vigencia: hasta 2027-02-28 · Próxima revisión: mensual (primer viernes de cada mes)
 
 ---
 
@@ -62,6 +62,7 @@
 | Hyperscalers (MSFT, AMZN, GOOGL, META) | Capex más lento → mejor ROIC; escrutinio antimonopolio | Mixta | Baja (veto) | Subieron el 4/11 | Ganadores relativos; riesgo de audiencias **no descontado**. **Dic:** MSFT suma el *gatekeeper* de la DMA para Azure (medida vigente en la UE) |
 | Defensa (LMT, RTX) | Presupuesto USD 1,5 bn; suplementos por Irán | Directa | Media | −3% a −5% | Recorte de expectativas, no de base (BNY no espera recorte del gasto base) |
 | Pharma (LLY, PFE, MRK, ABBV, JNJ) | Precios de medicamentos | Directa | Baja-media (veto) | Poco | Riesgo latente **sub-descontado** |
+| Aseguradoras y PBM (CVS, UNH) · *agregado 2026-12-23* | A favor: restaurar subsidios de ACA y revertir recortes a Medicaid. En contra: auditorías de Medicare Advantage de CMS (regla CRUSH, revive la extrapolación de RADV) y reforma de PBM con apoyo de ambos partidos | Directa | Media: CRUSH es del Ejecutivo y no depende del veto; leyes nuevas de PBM, baja-media | 4/11: CNC +12,6%, MOH +8,9%, ELV +4,9%, CI +3,4%, UNH +1,2%. **CVS ≈ −12% el mismo día por motivos propios**: anunció la separación en dos compañías (farmacias por un lado; Aetna + Caremark por otro) para el 1S 2028, en el mismo día que su 3T con guía subida | **No es un sector ganador parejo.** El viento a favor fue para las aseguradoras de Medicaid/ACA, que no están en el universo (CNC, MOH, ELV, CI, HUM). CVS: neto mixto con sesgo negativo (Aetna en MA + Caremark en PBM). UNH: beneficio menor (Bernstein) y misma exposición a MA |
 | Clean energy (FSLR, NEE) | Se mantiene apoyo federal | Directa | Media | FSLR +9,4% | Ganador ya repriceado |
 | Consumo básico (SYY, WMT, COST, PG, KO) | Agenda de costo de vida / ayuda alimentaria | Indirecta | Media | Parcial | Viento a favor leve |
 | Oro y mineras (NEM, AEM, GFI, HMY) | Dólar débil, rendimientos de bonos en baja | Macro | — | Suba fuerte el 4/11; +10% en ARS en 5 ruedas | **Invalidado 2026-12-15:** la Fed subió el 9/12 con más subas señaladas y el oro cayó bajo USD 3.800 |
@@ -145,6 +146,7 @@ No se monitorean de forma proactiva. Si el scanner los da como señal, exigir re
 | enero 2027 | ERCOT retoma Batch Zero | Reanuda el reloj de Texas |
 | 03/01/2027 | Asume el nuevo Congreso | Arrancan comisiones e investigaciones |
 | 12/01/2027 | Abre la sesión legislativa de Texas | Proyectos de moratoria en juego |
+| 19/01/2027 | Cierra el período de comentarios de la regla CRUSH de CMS (auditorías de Medicare Advantage) | Riesgo regulatorio para CVS (Aetna) y UNH |
 | ~19/01/2027 | Asunción de Hinojosa (tercer martes de enero) | A partir de acá, posible moratoria ejecutiva |
 | 26–27/01/2027 | FOMC | — |
 | fines ene – principios feb | Earnings hyperscalers con **guidance de capex 2027** | **Catalizador más importante de la ventana** para chips |
@@ -328,6 +330,14 @@ Cómo se armó este bloque (para poder auditarlo):
 - [Sysco IR — Guía FY27 reafirmada (9/9)](https://investors.sysco.com/annual-reports-and-sec-filings/news-releases/2026/09-09-2026-110128822)
 - [Crypto Briefing — Stifel: capex de hyperscalers USD 1,1 bn en 2027](https://cryptobriefing.com/stifel-hyperscaler-capex-1-1-trillion-2027/)
 - [DCD — Moody's: capex de hyperscalers cerca de USD 1 bn en 2027](https://datacenterdynamics.com/en/news/moodys-hyperscaler-capex-forecasts-marked-up-by-85bn-to-close-in-on-1trn-by-2027/)
+- [Becker's — Acciones de salud post-midterm (4/11)](https://www.beckershospitalreview.com/finance/post-midterm-healthcare-stock-report/)
+- [Becker's — Agenda de salud demócrata: subsidios ACA y control de aseguradoras](https://www.beckershospitalreview.com/legal-regulatory-issues/from-aca-subsidies-to-insurer-oversight-democrats-healthcare-agenda-takes-shape/)
+- [Drug Topics — Agenda de PBM de Wyden para 2027](https://www.drugtopics.com/view/what-wyden-s-2027-pbm-agenda-could-mean-for-independent-pharmacies)
+- [HFMA — Regla CRUSH de CMS](https://www.hfma.org/legal-and-regulatory-compliance/cms-crush-proposed-rule/)
+- [CRFB — CMS contra los sobrepagos de Medicare Advantage](https://www.crfb.org/blogs/cms-takes-ma-overpayments-two-proposed-rules)
+- [Star-Advertiser/AP — CVS cae ~13% por el plan de separación (4/11)](https://www.staradvertiser.com/2026/11/04/breaking-news/cvs-shares-plunge-13-after-surprise-plan-to-split-company/)
+- [Finimize — Las acciones de salud subieron, CVS cayó](https://finimize.com/content/healthcare-stocks-rose-but-cvs-sank-on-breakup-plan)
+- [Stock Titan — Resultados 3T26 de CVS (4/11)](https://www.stocktitan.net/news/CVS/cvs-health-corporation-reports-third-quarter-2026-results-and-raises-ysv3ogq85kgc.html)
 - Scanner: `data/reversal_tracking/signals.jsonl` y `near_misses.jsonl` (`scan_date` 2026-12-15); precios derivados de `data/prices.py` (último cierre 2026-12-14).
 - **Sin fuente primaria en esta corrida:** PG (solo agregadores del FQ1; guía mantenida y headwind de costos de USD 0,79/acción), y la caída de 10/12 del S&P (−2,9%, solo Trefis).
 
