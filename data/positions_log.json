@@ -567,9 +567,9 @@
     "entry_price_ars": 14450.0,
     "score_at_entry": 60.0,
     "invalidation_at_entry_ars": 13963.69,
-    "status": "open",
-    "close_date": null,
-    "close_reason": null
+    "status": "closed",
+    "close_date": "2026-12-23",
+    "close_reason": "target"
   },
   {
     "symbol": "ABEV.BA",
@@ -600,6 +600,17 @@
     "entry_price_ars": 14440.0,
     "score_at_entry": 56.0,
     "invalidation_at_entry_ars": 13760.45,
+    "status": "open",
+    "close_date": null,
+    "close_reason": null
+  },
+  {
+    "symbol": "CVS.BA",
+    "source": "reversal",
+    "open_date": "2026-12-23",
+    "entry_price_ars": 9235.0,
+    "score_at_entry": 56.0,
+    "invalidation_at_entry_ars": 8756.65,
     "status": "open",
     "close_date": null,
     "close_reason": null
