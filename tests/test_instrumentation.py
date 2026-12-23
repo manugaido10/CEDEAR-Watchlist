@@ -194,6 +194,56 @@ class TestComputePriceInstrumentation:
         assert all(v is None or math.isfinite(v) for v in rec.values())
 
 
+# ── entry_flat_zero_run (DECISIONS #67) ───────────────────────────────────────
+
+def _with_flat_zero_tail(df: pd.DataFrame, n: int) -> pd.DataFrame:
+    """Turn the last n bars into carried-forward bars: O=H=L=C=prev close, volume 0."""
+    df = df.copy()
+    prev = float(df["close"].iloc[-n - 1])
+    for col in ("open", "high", "low", "close"):
+        df.iloc[-n:, df.columns.get_loc(col)] = prev
+    df.iloc[-n:, df.columns.get_loc("volume")] = 0.0
+    return df
+
+
+class TestEntryFlatZeroRun:
+    def _pi(self, df):
+        return compute_price_instrumentation(
+            df, AssetType.CEDEAR, None, float(df["close"].iloc[-1]), None)
+
+    def test_traded_entry_bar_is_zero(self):
+        assert self._pi(_ohlc([100.0] * 60)).entry_flat_zero_run == 0
+
+    @pytest.mark.parametrize("n", [1, 3])
+    def test_counts_trailing_flat_zero_bars(self, n):
+        df = _with_flat_zero_tail(_ohlc(np.linspace(100, 110, 60)), n)
+        assert self._pi(df).entry_flat_zero_run == n
+
+    def test_interior_flat_zero_bar_not_counted(self):
+        df = _ohlc(np.linspace(100, 110, 60))
+        df.iloc[-3, df.columns.get_loc("volume")] = 0.0
+        for col in ("open", "high", "low"):
+            df.iloc[-3, df.columns.get_loc(col)] = df["close"].iloc[-3]
+        assert self._pi(df).entry_flat_zero_run == 0
+
+    def test_zero_volume_with_range_is_not_flat(self):
+        # Volume 0 but O/H/L/C differ: not the carried-forward pattern.
+        df = _ohlc(np.linspace(100, 110, 60), spread=1.0)
+        df.iloc[-1, df.columns.get_loc("volume")] = 0.0
+        assert self._pi(df).entry_flat_zero_run == 0
+
+    def test_missing_volume_column_is_none(self):
+        df = _ohlc([100.0] * 60).drop(columns="volume")
+        assert self._pi(df).entry_flat_zero_run is None
+
+    def test_signal_record_carries_field(self, tracking_paths):
+        df = _with_flat_zero_tail(_ohlc(np.linspace(100, 110, 60)), 1)
+        opp = _Opp()
+        opp.instrumentation = self._pi(df)
+        sr.record_signals([opp], "2026-12-18", data_date="2026-12-17")
+        assert sr.load_signals()[0]["entry_flat_zero_run"] == 1
+
+
 # ── Earnings days ─────────────────────────────────────────────────────────────
 
 def _calendar_mock(d):

@@ -2844,3 +2844,30 @@ Coincide con los campos ya registrados (`ma200_dist_pct_usd_implied` = −0,1016
 **Archivos:** nuevo `docs/PREREGISTRO_REVERSALES.md`. La implementación del cálculo (módulo de hipótesis y sección del reporte, con tests que fijan las definiciones) es F3.
 
 **Estado:** Activa. Preregistro congelado. Pendiente: F3 (implementación), F4 (priorización con near-misses), F5 (diagnóstico del stop y del costo).
+
+---
+
+## 67 — 2026-12-23: `entry_flat_zero_run` — la entrada sobre una barra sin operaciones queda registrada (solo medición)
+
+**Contexto:** en la corrida del 2026-12-18, NMR.BA se publicó con `entry_price_ars` 14 470 tomado de la barra del 12-17, que tiene O=H=L=C=14 470 y volumen 0: el CEDEAR no operó y el cierre está arrastrado. El subyacente NMR subió de 8,14 a 8,54 USD entre el 12-15 y el 12-17, lo que implica unos 14 900 ARS con el CCL del día (≈ +3 % sobre la entrada registrada). Con esa entrada vieja, la distancia al stop registrada (1,64 %, 0,84 ATR) y el R:R publicado no describen lo que encuentra quien opera en la apertura siguiente. El pipeline ya conoce el patrón de barra plana con volumen 0 (`volume_sessions._flat_zero_mask`, `outcomes_v2.n_flat_zero_bars` / `flat_zero_trigger`), pero solo para días fantasma de todo el mercado o dentro de la ventana de outcome; nada registraba si la barra de entrada misma operó.
+
+**Decisión:**
+1. Nuevo campo **`entry_flat_zero_run`** (entero o null) en `PriceInstrumentation` (Fase B1): cantidad de barras consecutivas planas con volumen 0 que terminan en la barra de entrada. `0` = la barra de entrada operó; `≥ 1` = `entry_price_ars` es un cierre arrastrado de hace tantas sesiones; `null` = faltan columnas OHLCV.
+2. Misma definición de barra que `volume_sessions` y `outcomes_v2` (se reutiliza `_flat_zero_mask`). Una barra con volumen 0 pero rango (O/H/L/C distintos) no cuenta.
+3. **Solo registrado**, como `adv_median_ars_at_scan` (#54) y `vol_ratio_clean` (#42): ningún gate, score, ranking ni reporte lo lee. Por ser parte de `PriceInstrumentation` aparece en `signals.jsonl` y en `near_misses.jsonl`.
+4. **`CRITERIA_VERSION` no cambia** (#65): no cambia qué se publica.
+5. **No modifica el preregistro (#66):** las filas con `entry_flat_zero_run ≥ 1` siguen contando según las reglas congeladas. Cualquier lectura de este campo es descriptiva y secundaria.
+
+**Alternativas descartadas:**
+- *Suprimir o bajar el score de señales con entrada sin operaciones:* cambia qué se publica; es un criterio nuevo sin muestra y, además, rompería la base fija del preregistro. Si el dato lo justifica, entra por el mecanismo de adopción de #66.7.
+- *Booleano `entry_bar_zero_volume`:* el entero da la misma información (`> 0`) y además cuánto tiene de viejo el precio.
+- *Definir la barra solo por volumen 0:* se aparta de la definición existente en `volume_sessions` y `outcomes_v2`; dos definiciones del mismo hecho terminan divergiendo.
+- *Completar hacia atrás las filas históricas de `signals.jsonl`:* el archivo es registro al momento del scan (regla de #43). Si hace falta para el histórico, se calcula en el análisis desde las barras.
+
+**Límites conocidos:**
+- El frame del scanner hace `ffill` de todas las columnas: si la fuente entrega la barra con volumen NaN (en vez de 0), el volumen arrastrado oculta la barra sin operaciones. Con yfinance/BYMA las sesiones sin operaciones llegan con volumen 0 (verificado en NMR.BA 12-17).
+- Las filas anteriores al 2026-12-23 no tienen el campo. La fila NMR.BA del 2026-12-18 tendría `1` (verificado contra las barras reales); WEGE3.BA del mismo día, `0`.
+
+**Archivos:** `analysis/reversal/instrumentation.py`, `tests/test_instrumentation.py`.
+
+**Estado:** Activa.

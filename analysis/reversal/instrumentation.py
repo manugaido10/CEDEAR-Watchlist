@@ -39,6 +39,9 @@ class PriceInstrumentation:
     rsi_14_usd_implied: Optional[float] = None
     weekly_strength_usd_implied: Optional[float] = None
     ma200_dist_pct_usd_implied: Optional[float] = None
+    # Trailing run of flat zero-volume bars ending at the entry bar (DECISIONS #67).
+    # 0 = the entry bar traded; >= 1 = entry_price is a carried-forward close.
+    entry_flat_zero_run: Optional[int] = None
 
     def to_record(self) -> Dict[str, Optional[float]]:
         return asdict(self)
@@ -63,6 +66,24 @@ def _ma200_dist_pct(close: np.ndarray) -> Optional[float]:
     if ma200 <= 0:
         return None
     return (float(window[-1]) - ma200) / ma200
+
+
+def _entry_flat_zero_run(df: pd.DataFrame) -> Optional[int]:
+    """Consecutive flat zero-volume bars (O=H=L=C, volume 0) ending at the last bar.
+
+    Same bar definition as volume_sessions and outcomes_v2. None when OHLCV
+    columns are missing or the frame is empty.
+    """
+    from analysis.reversal.volume_sessions import _flat_zero_mask
+
+    if df.empty or not {"open", "high", "low", "close", "volume"} <= set(df.columns):
+        return None
+    run = 0
+    for is_flat in _flat_zero_mask(df).to_numpy()[::-1]:
+        if not is_flat:
+            break
+        run += 1
+    return run
 
 
 def _usd_metrics(close: pd.Series, ccl_series: Optional[CCLSeries]) -> Dict[str, Optional[float]]:
@@ -143,4 +164,5 @@ def compute_price_instrumentation(
         rsi_14_usd_implied=usd["rsi_14_usd_implied"],
         weekly_strength_usd_implied=usd["weekly_strength_usd_implied"],
         ma200_dist_pct_usd_implied=usd["ma200_dist_pct_usd_implied"],
+        entry_flat_zero_run=_entry_flat_zero_run(df),
     )
